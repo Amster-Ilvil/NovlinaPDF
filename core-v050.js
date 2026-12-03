@@ -1,0 +1,337 @@
+// NovlinaPDF: geometry-first extraction. no OCR or language guessing.
+export const VERSION='0.5.0';
+const med=a=>{let b=[...a].sort((x,y)=>x-y);return b.length?(b[Math.floor((b.length-1)/2)]+b[Math.floor(b.length/2)])/2:10};
+const min=(a,k)=>Math.min(...a.map(x=>x[k])),max=(a,k)=>Math.max(...a.map(x=>x[k]));
+export const compact=s=>s.replace(/\s/gu,'');
+const semantic=s=>Array.from(s,c=>/[\u2f00-\u2fd5\ufe10-\ufe19\ufe30-\ufe48]/u.test(c)?c.normalize('NFKC'):c).join('');
+const native=c=>c.w===1||Math.abs(c.dir[1])>Math.abs(c.dir[0]);
+export function parseRanges(s,n){const out=new Set();for(const t of s.split(/[,，、\s]+/u).filter(Boolean)){const m=/^(\d+)(?:[-–](\d+))?$/.exec(t);if(!m)throw Error('无效页码范围: '+t);const a=+m[1],b=+(m[2]||m[1]);if(a<1||b<a||b>n)throw Error('页码超出范围: '+t);for(let i=a;i<=b;i++)out.add(i)}return out}
+export function collect(page,threshold=8,captureSpaces=false,unclip=false){const bounds=page.getBounds(),[ox,oy,x1,y1]=bounds,chars=[],lines=[],spaces=[];let current=null,small=0,rubySmall=0,otherSmall=0,order=0;const st=page.toStructuredText(unclip?'preserve-whitespace,clip=no':'preserve-whitespace');try{st.walk({beginLine(_b,w,dir){current={w,dir,chars:[]};lines.push(current)},onChar(c,o,_font,size,q){let bold=false;try{if(captureSpaces&&size>=threshold&&c.trim())bold=!!_font.isBold?.()}finally{_font.destroy()};if(!current)throw Error('Missing line');if(c.trim())current.chars.push({x:o[0]-ox,y:o[1]-oy});if(size<threshold){small++;if(c.trim()){if(native(current)&&Math.abs(size-7)<.25)rubySmall++;else otherSmall++}return}if(!c.trim()){if(captureSpaces)spaces.push({c:semantic(c),x:o[0]-ox,y:o[1]-oy,size,w:current.w,dir:current.dir});return}const x0=Math.min(q[0],q[2],q[4],q[6])-ox,x1=Math.max(q[0],q[2],q[4],q[6])-ox,y0=Math.min(q[1],q[3],q[5],q[7])-oy,y1=Math.max(q[1],q[3],q[5],q[7])-oy;chars.push({c:semantic(c),raw:c,x:o[0]-ox,y:o[1]-oy,x0,x1,y0,y1,size,w:current.w,dir:current.dir,order:order++,...(captureSpaces?{bold}:{})})}})}finally{st.destroy()}let v=0,h=0,a=0;for(const l of lines){let n=l.chars.length;if(!n)continue;if(native(l)){v+=n;continue}if(n<3){a+=n;continue}let x=max(l.chars,'x')-min(l.chars,'x'),y=max(l.chars,'y')-min(l.chars,'y');if(y>x*1.25)v+=n;else if(x>y*1.25)h+=n;else a+=n}return {width:x1-ox,height:y1-oy,chars,small,rubySmall,otherSmall,...(captureSpaces?{spaces}:{}),orientation:h>Math.max(1,v)*2&&h>=a*.25?'horizontal':'vertical'}}
+// Test a complete horizontal footer row before deleting any glyph. A numeric
+// suffix embedded in text is never treated as a standalone page number.
+function footer(chars,w,h,profile=false,no=0){
+  const rows=tracks(chars.filter(c=>!native(c)&&c.y>h*.88),'horizontal');
+  const remove=new Set();let verifiedPageNumber=null,suspectPageNumber=null;const suspectRows=[];
+  for(const row of rows){
+    const text=row.map(c=>c.c).join(''),size=med(row.map(c=>c.size));
+    if(!/^[0-9]{1,4}$/u.test(text))continue;
+    const center=(min(row,'x')+max(row,'x')+size)/2;
+    if(Math.abs(center-w/2)>w*.16||row.some((c,i)=>i>0&&c.x-row[i-1].x>Math.max(c.size,row[i-1].size)*1.25))continue;
+    const isolated=!chars.some(c=>native(c)&&c.y0<max(row,'y1')&&c.y1>min(row,'y0')&&c.x0<max(row,'x1')+size*.5&&c.x1>min(row,'x0')-size*.5);
+    const known=!!profile&&webDimensions({width:w,height:h});
+    const templateRow=known&&row.every(c=>Math.abs(c.y-538.58)<.3&&Math.abs(c.size-12)<.2&&c.x>=385&&c.x<=465);
+    const exact=templateRow&&no>1&&text===String(no-1);
+    if(known?!exact:!isolated){suspectPageNumber=text;if(templateRow)suspectRows.push(row);continue}
+    for(const c of row)remove.add(c.order);
+    if(exact)verifiedPageNumber=text;
+  }
+  return [chars.filter(c=>!remove.has(c.order)),remove.size,verifiedPageNumber,suspectPageNumber,suspectRows];
+}
+export function splitY(chars,w,h,mode='auto'){if(mode==='off')return null;const fallback=mode==='force'?h/2:null;if(chars.length<80)return fallback;const intervals=chars.map(c=>[c.y0,c.y1]).sort((a,b)=>a[0]-b[0]),occupied=[];for(const [a,b] of intervals){const last=occupied.at(-1);if(last&&a<=last[1])last[1]=Math.max(last[1],b);else occupied.push([a,b])}const gaps=[],minGap=Math.max(6,med(chars.map(c=>c.size))*.72);for(let i=1;i<occupied.length;i++){const a=occupied[i-1][1],b=occupied[i][0],mid=(a+b)/2;if(b-a>=minGap&&mid/h>=.42&&mid/h<=.58)gaps.push({gap:b-a,mid})}gaps.sort((a,b)=>b.gap-a.gap||Math.abs(a.mid/h-.5)-Math.abs(b.mid/h-.5));if(!gaps.length)return fallback;const y=gaps[0].mid,t=chars.filter(c=>c.y<y),b=chars.filter(c=>c.y>=y),n=Math.max(40,Math.floor(chars.length*.18));if(Math.min(t.length,b.length)<n||Math.min(t.length,b.length)/Math.max(t.length,b.length)<.35)return fallback;const overlap=Math.max(0,Math.min(max(t,'x1'),max(b,'x1'))-Math.max(min(t,'x0'),min(b,'x0')));if(overlap/Math.max(1,Math.min(max(t,'x1')-min(t,'x0'),max(b,'x1')-min(b,'x0')))<.55||Math.min(max(t,'y1')-min(t,'y0'),max(b,'y1')-min(b,'y0'))<h*.18)return fallback;return y}
+export function tracks(chars,orientation){if(!chars.length)return [];const v=orientation==='vertical',axis=v?'x':'y',inline=v?'y':'x',tol=Math.max(.75,Math.min(med(chars.map(c=>c.size))*.42,4.4,5)),clusters=[];const sorted=[...chars].sort((a,b)=>(v?-1:1)*(a[axis]-b[axis])||a[inline]-b[inline]||a.order-b.order);for(const c of sorted){let best=null,dist=tol+1;for(const g of clusters){const d=Math.abs(g.center-c[axis]);if(d<=tol&&d<dist){best=g;dist=d}}if(!best)clusters.push({center:c[axis],chars:[c]});else{best.chars.push(c);const n=best.chars.length;best.center=(best.chars[Math.floor((n-1)/2)][axis]+best.chars[Math.floor(n/2)][axis])/2}}clusters.sort((a,b)=>(v?-1:1)*(a.center-b.center));return clusters.map(g=>g.chars.sort((a,b)=>v?(Math.round(a.y*100)-Math.round(b.y*100)||Number(native(b))-Number(native(a))||a.y-b.y||a.order-b.order):(a.x-b.x||a.order-b.order)))}
+export function extractPage(page,no,{threshold=8,direction='auto',split='auto',webProfile=false,webTail=false}={}){const d=collect(page,threshold,webProfile),header=legacyHeader(d,webProfile,no),[chars,removed,verifiedPageNumber,suspectPageNumber,suspectRows]=footer(d.chars,d.width,d.height,webProfile,no),y=splitY(chars,d.width,d.height,split),orientation=direction==='auto'?d.orientation:direction,regions=y===null?[[0,d.height,'full']]:[[0,y,'top'],[y,d.height,'bottom']],blocks=[];let dropped=0;for(const [a,b,part] of regions){const rr=chars.filter(c=>c.y>=a&&c.y<b),separate=orientation==='vertical'?suspectRows.filter(row=>row.every(c=>c.y>=a&&c.y<b)):[],separateIds=new Set(separate.flatMap(row=>row.map(c=>c.order)));for(const g of [...tracks(rr.filter(c=>!separateIds.has(c.order)),orientation),...separate]){const blockOrientation=separate.includes(g)?'horizontal':orientation;const text=g.map(c=>c.c).join('').trim(),mx=g.reduce((s,c)=>s+c.x,0)/g.length,my=g.reduce((s,c)=>s+c.y-a,0)/g.length;if(!webProfile&&y!==null&&g.every(c=>!native(c))&&/^[0-9]{1,4}$/.test(text)&&my>(b-a)*.88&&Math.abs(mx-d.width/2)<=d.width*.16&&!rr.some(c=>!g.includes(c)&&Math.abs(c.y-g[0].y)<=Math.max(.75,g[0].size*.25))){dropped+=g.length;continue}if(!text)continue;const avg=g.reduce((s,c)=>s+c.size,0)/g.length;blocks.push({page:no,part,orientation:blockOrientation,text,box:[min(g,'x'),min(g,'y'),max(g,'x')+avg,max(g,'y')+avg],region:[0,a,d.width,b],...(webProfile?{titleBold:g.every(c=>c.bold===true)}:{}),damage:g.flatMap((c,i)=>c.c.includes('\ufffd')?[{index:i,bbox:[c.x0,c.y0,c.x1,c.y1]}]:[])})}}const result={page:no,width:d.width,height:d.height,orientation,small:d.small,rubySmall:d.rubySmall,otherSmall:d.otherSmall,footer:removed+dropped,verifiedPageNumber,suspectPageNumber,header,split:y,blocks};if(webProfile&&direction==='auto'&&split==='auto'&&webDimensions(d)){if(webTail){const mixed=webMixed(chars,d,result);if(mixed)return mixed}if(orientation==='vertical'&&y===null)webSpaces(result,d);if(result.webGrid||result.blocks[0]?.heading)recoverOverflowTitle(page,result,d,threshold)}return result}
+const structural=s=>/^(?:第[一二三四五六七八九十百千〇零0-9０-９]+[章話節巻回幕篇編]|序章|終章|プロローグ|エピローグ|あとがき|後書き|[×＊*◇◆・…―─\s]{2,})$/u.test(s);
+const strong=/[。．︒！？!?‼⁉…‥—―」』﹂﹄）)】》]$/u;
+const quotePairs=[['「','」'],['『','』'],['（','）'],['(',')'],['【','】'],['《','》']];
+const count=(s,c)=>s.split(c).length-1;const unclosed=s=>quotePairs.some(([a,b])=>count(s,a)>count(s,b));
+const startsQuote=s=>/^[「『]/u.test(s);
+function bodyBottoms(blocks){const result=new Map(),groups=new Map();for(const b of blocks){if(b.orientation!=='vertical'||structural(b.text))continue;let glyph=Math.max(1,b.box[2]-b.box[0]);if(b.box[3]-b.box[1]<glyph*10)continue;let k=b.page+':'+b.part;if(!groups.has(k))groups.set(k,[]);groups.get(k).push({b,glyph,y:b.box[3]})}for(const items of groups.values()){let clusters=[];for(const i of items.sort((a,b)=>a.y-b.y)){let c=clusters.at(-1);if(c&&Math.abs(i.y-c[0].y)<=Math.min(i.glyph,c[0].glyph)*.6)c.push(i);else clusters.push([i])}let c=clusters.filter(c=>c.length>=3).sort((a,b)=>b.length-a.length||b.at(-1).y-a.at(-1).y)[0];if(c){let bottom=c.reduce((s,i)=>s+i.y,0)/c.length;for(const i of items)result.set(i.b,bottom)}}return result}
+function fullish(b,bottoms){const glyph=Math.max(1,b.box[2]-b.box[0]),bottom=bottoms.get(b);if(bottom!==undefined)return Math.abs(bottom-b.box[3])<=glyph*1.5;return (b.box[3]-b.region[1])/(b.region[3]-b.region[1])>=.855&&b.region[3]-b.box[3]<=Math.max(84,glyph*6)}
+function canJoin(text,last,next,bottoms){if(last.heading||next.heading||structural(text)||structural(next.text)||last.orientation!=='vertical'||next.orientation!=='vertical'||next.page-last.page>1)return false;const s=next.text;const same=last.page===next.page&&last.part===next.part;const indent=same&&next.box[1]-last.box[1]>=Math.max(5,Math.min(last.box[2]-last.box[0],next.box[2]-next.box[0])*.65);if(!unclosed(text)&&indent)return false;if(unclosed(text))return !startsQuote(s)||/^(「「|『『)/u.test(s);if(!fullish(last,bottoms))return false;if(/[」』]$/u.test(text)&&/^(から|まで|より|って|[をがにへとではのもや])/u.test(s))return true;if(strong.test(text)||startsQuote(s))return false;return /^[\u2e80-\u2fff\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff々〃〆ヶヵー０-９、。！？!?」』]/u.test(s)}
+function splitDialogue(s){const out=[],spans=[];let depth=0,start=0;for(let i=0;i<s.length;i++){if(s[i]==='「'){if(depth===0)start=i;depth++}else if(s[i]==='」'&&depth>0&&--depth===0)spans.push([start,i+1])}let pos=0;for(const [a,b] of spans){if(a===0||(pos>0&&!s.slice(pos,a).trim())||/[。！？!?‼⁉]$/u.test(s.slice(0,a).trimEnd())){if(s.slice(pos,a).trim())out.push(s.slice(pos,a).trim());out.push(s.slice(a,b));pos=b}}if(s.slice(pos).trim())out.push(s.slice(pos).trim());return out.length?out:[s]}
+// Explicit continuity is a second pass, limited to adjacent source pages. It never rewrites glyphs.
+function explicit(groups,bottoms){const out=[];const near=(a,b,same=false)=>same?a.last.page===b.first.page:b.first.page-a.last.page<=1;const inline=s=>/^[「『]/u.test(s)&&s.indexOf(s[0]==='「'?'」':'』',1)===s.length-1;const term=s=>{if(!startsQuote(s))return false;const n=s.indexOf(s[0]==='「'?'」':'』',1);return n>0&&n<s.length-1};const join=(a,b)=>({first:a.first,last:b.last,text:a.text+b.text,source:[...a.source,...b.source]});for(let i=0;i<groups.length;i++){let a=groups[i],b=groups[i+1],c=groups[i+2];if(b&&!a.first.heading&&!b.first.heading&&!structural(a.text)&&!structural(b.text)&&near(a,b)){if(c&&!c.first.heading&&!structural(c.text)&&near(a,b,true)&&near(b,c,true)&&!startsQuote(a.text)&&!strong.test(a.text)&&inline(b.text)&&/^(と|って|とも|などと|そう)/u.test(c.text)){out.push(join(join(a,b),c));i+=2;continue}if((/^(──|――|—|―)/u.test(b.text)&&!strong.test(a.text)&&fullish(a.last,bottoms))||(!startsQuote(a.text)&&a.text.endsWith('、')&&startsQuote(b.text)&&near(a,b,true))||(!startsQuote(a.text)&&!strong.test(a.text)&&term(b.text))){out.push(join(a,b));i++;continue}if(c&&!c.first.heading&&a.text.endsWith('、')&&/^（.{0,38}）$/u.test(b.text)&&c.text.length<=24&&strong.test(c.text)&&near(a,b,true)&&near(b,c,true)){out.push(join(join(a,b),c));i+=2;continue}}out.push(a)}return out}
+export function formatBlocks(blocks,{indent=true}={}){const bottoms=bodyBottoms(blocks),groups=[],out=[];for(let i=0;i<blocks.length;i++){let first=blocks[i],last=first,s=first.text,ids=[i];while(i+1<blocks.length&&ids.length<65&&canJoin(s,last,blocks[i+1],bottoms)){last=blocks[++i];s+=last.text;ids.push(i)}groups.push({first,last,text:s,source:ids})}for(const g of explicit(groups,bottoms)){if(g.first.heading){out.push({page:g.first.page,endPage:g.last.page,source:g.source,text:g.text,heading:true});continue}for(const text of splitDialogue(g.text)){out.push({page:g.first.page,endPage:g.last.page,source:g.source,text:indent&&!structural(text)&&!startsQuote(text)?'　'+text:text,heading:structural(text)&&/^(?:第.+[章話節巻]|序章|終章|プロローグ|エピローグ)$/u.test(text)})}}const before=compact(blocks.map(b=>b.text).join('')),after=compact(out.map(b=>b.text).join(''));if(before!==after)throw Error('字符保全失败，拒绝导出格式化文本');return out}
+
+// Narrow profile: signature plus known A4 landscape grid. Other documents retain general extraction.
+const webDimensions=d=>Math.abs(d.width-841.89)<1&&Math.abs(d.height-595.28)<1;
+export function identifyWeb(page){const d=collect(page,0),t=d.chars.map(c=>c.c).join('');if(!webDimensions(d)||!t.includes('pdfnovels.net'))return false;if(t.includes('タテ書き小説ネット'))return true;if(!t.normalize('NFKC').includes('PDF小説ネット')||!t.includes('ウメ研究所'))return false;const horizontal=d.chars.filter(c=>!native(c)&&c.size>=12);const rows=tracks(horizontal,'horizontal');const title=rows[0]?.map(c=>c.c).join('');return title?{legacy:true,title}:false}
+// Legacy generated PDF headers are a single repeated title at x=99.21, y=68.03, 12 pt.
+// Require exact title from the signed cover, not an arbitrary running header.
+function legacyHeader(d,profile,no){if(no<=1||!profile?.legacy||!webDimensions(d))return 0;const header=d.chars.filter(c=>!native(c)&&Math.abs(c.y-68.03)<.3&&Math.abs(c.size-12)<.2).sort((a,b)=>a.x-b.x);if(!header.length||Math.abs(header[0].x-99.21)>.5||header.map(c=>c.c).join('')!==profile.title)return 0;const ids=new Set(header.map(c=>c.order));d.chars=d.chars.filter(c=>!ids.has(c.order));return header.length}
+
+const webTitle=s=>/^(?:[０-９0-9]{1,5}(?:[（(](?:後書き|あとがき|前書き|まえがき)[）)])?|.{0,40}[〜～~][０-９0-9]{1,4}[〜～~])$/u.test(s.trim())||structural(s);
+const webStructural=s=>structural(s)||/^[＋+]{2,}$/u.test(s.trim());
+const webTerminal=/[。！？!?」』）】…‥]$/u;
+const webUnclosed=s=>[['「','」'],['『','』'],['（','）'],['〈','〉'],['《','》']].some(([a,b])=>s.split(a).length>s.split(b).length);
+// The site uses a distinct title column, offset from the body grid.
+function webTitleGeometry(bs){const b=bs[0];if(!b||!b.titleBold||b.text.trim()==='注意事項'||/^[\s◆◇＊*＋+…‥―—─・×]+$/u.test(b.text))return false;const pitch=22.68,right=741.35;return Math.abs(b.box[0]-right)<=pitch*.35&&(bs.length===1||b.box[0]-bs[1].box[0]>=pitch*2.5)}
+function webSpaces(p,d){if(!p.blocks.length)return;const sz=med(d.chars.filter(c=>c.w===1).map(c=>c.size));if(Math.abs(sz-14)>.2)return;const onGrid=b=>Math.abs((741.35-b.box[0])/22.68-Math.round((741.35-b.box[0])/22.68))<.05; const titleGeometry=webTitleGeometry(p.blocks),grid=p.blocks.every((b,i)=>onGrid(b)||(i===0&&titleGeometry));if(!grid&&!titleGeometry)return;if(grid)p.webGrid=true;for(const [i,b] of p.blocks.entries()){if(!grid&&i!==0)continue;const matches=d.spaces.filter(c=>c.w===1&&Math.abs(c.size-14)<.2&&Math.abs(c.x-b.box[0])<.8);const lead=matches.filter(c=>c.y<b.box[1]-.5&&b.box[1]-c.y<=15);const inner=matches.filter(c=>c.y>b.box[1]+.5&&c.y<b.box[3]-1);let txt=b.text;for(const c of inner.sort((a,b)=>b.y-a.y)){let pos=Math.round((c.y-b.box[1])/c.size)-inner.filter(x=>x.y<c.y).length;if(pos>0&&pos<txt.length)txt=txt.slice(0,pos)+c.c+txt.slice(pos)}b.text=txt;b.leading=lead.map(c=>c.c).join('');b.heading=i===0&&titleGeometry}}
+// Generated PDFs can paint long bold titles beyond the paper edge. Recover only the
+// proven same-column suffix, never indiscriminately extract off-page text.
+function recoverOverflowTitle(page,result,d,threshold){
+  const h=result.blocks[0];if(!h?.heading||!h.titleBold||h.box[3]<d.height-2||h.orientation!=='vertical')return;
+  try{
+    const u=collect(page,threshold,true,true),glyph=Math.max(1,h.box[2]-h.box[0]);
+    const same=c=>c.w===1&&Math.abs(c.dir[1])>.9&&Math.abs(c.x-h.box[0])<.8&&Math.abs(c.size-glyph)<.4&&c.y>=h.box[1]-.8;
+    const chars=u.chars.filter(c=>same(c)&&c.bold).sort((a,b)=>a.y-b.y||a.order-b.order);
+    if(!chars.length||chars.length>256||!chars.some(c=>c.y>=d.height))return;
+    for(let i=1;i<chars.length;i++)if(chars[i].y-chars[i-1].y<glyph*.45||chars[i].y-chars[i-1].y>glyph*3.1)return;
+    const candidate={...h,text:chars.map(c=>c.c).join(''),box:[h.box[0],chars[0].y,h.box[2],chars.at(-1).y+glyph]};
+    const single={blocks:[candidate]};webSpaces(single,u);
+    if(!single.webGrid||!candidate.text.startsWith(h.text)||candidate.text.length<=h.text.length||candidate.text.length-h.text.length>160)return;
+    const a=scanJapaneseQuotes(h.text),b=scanJapaneseQuotes(candidate.text);
+    if(b.issues.length||b.stack.length||(a.issues.length>0)||candidate.text.includes('\ufffd'))return;
+    h.overflowTitle={addedChars:[...compact(candidate.text.slice(h.text.length))].length,originalLength:h.text.length,source:'same-bold-column-clip-no'};
+    h.text=candidate.text;h.box=candidate.box;
+  }catch{/* keep the visible title if exact source evidence is unavailable */}
+}
+function webMixed(chars,d,result){const v=chars.filter(c=>c.w===1&&Math.abs(c.dir[1])>.9),h=chars.filter(c=>c.w===0&&Math.abs(c.dir[0])>.9);if(!v.length||!h.length||v.length+h.length!==chars.length||Math.max(...v.map(c=>c.x1))>=Math.min(...h.map(c=>c.x0)))return null;const vg=tracks(v,'vertical'),hg=tracks(h,'horizontal');if(vg.length!==9||hg.length!==4)return null;const blocks=[];for(const [groups,orientation] of [[vg,'vertical'],[hg,'horizontal']])for(const g of groups){const text=g.map(c=>c.c).join('').trim(),avg=g.reduce((s,c)=>s+c.size,0)/g.length;blocks.push({page:result.page,part:'full',orientation,text,box:[min(g,'x'),min(g,'y'),max(g,'x')+avg,max(g,'y')+avg],region:[0,0,d.width,d.height],damage:g.flatMap((c,i)=>c.c.includes('\ufffd')?[{index:i,bbox:[c.x0,c.y0,c.x1,c.y1]}]:[])})}const inv=a=>[...compact(a.map(b=>b.text).join(''))].sort().join('');if(inv(blocks)!==inv(result.blocks))return null;return {...result,blocks,orientation:'mixed',webMixed:true}}
+function webFormat(bs,geom,indent){let out=[];for(let i=0;i<bs.length;i++){const b=bs[i],prev=bs[i-1],s=b.text;const isTitle=b.heading===true;const prevTitle=prev?.heading===true;let join=false;if(prev&&!isTitle&&!prevTitle&&!webStructural(s)&&!webStructural(prev.text)&&b.orientation==='vertical'&&prev.orientation==='vertical'&&b.page-prev.page<=1){const same=b.page===prev.page,near=same?Math.abs(prev.box[0]-b.box[0]-geom.pitch)<1:Math.abs(prev.box[0]-geom.left)<1&&Math.abs(b.box[0]-geom.right)<1;const open=webUnclosed(out.at(-1)?.text||prev.text);const full=prev.box[3]>=geom.bottom-0.8||(open&&prev.box[3]>=geom.bottom-14.8);const atTop=Math.abs(b.box[1]-geom.top)<0.8;const unindented=!b.leading;const explicitContinuation= /^[」』〉》）】、。]|^[ぁぃぅぇぉっゃゅょァィゥェォッャュョー]/u.test(s);const end=prev.text.trimEnd();const repeatedDash=/[―—─]$/u.test(end)&&/^[―—─]/u.test(s);const noBreak=repeatedDash||(webUnclosed(out.at(-1)?.text||prev.text)&&!startsQuote(s))||!webTerminal.test(end)||explicitContinuation||(/[」』]$/u.test(end)&&/^(?:から|まで|より|って|[をがにへとではのもや])/u.test(s));join=near&&full&&atTop&&unindented&&noBreak;}if(join){out.at(-1).text+=s;out.at(-1).endPage=b.page;out.at(-1).source.push(i)}else out.push({page:b.page,endPage:b.page,source:[i],text:s,heading:isTitle,leading:b.leading||''})}return out.map(b=>({...b,text:indent&&!b.heading?b.leading+b.text:b.text}))}
+
+function formatDocumentBase(pages,{indent=true,webProfile=false}={}){const all=pages.flatMap(p=>p.blocks);if(!webProfile)return formatBlocks(all,{indent});const first=pages.findIndex(p=>p.webGrid&&p.blocks[0]?.heading);if(first<0&&!pages.some(p=>p.webMixed))return formatBlocks(all,{indent});let out=[],offset=0,run=[],mode=null;const flush=()=>{if(!run.length)return;const fmt=mode==='web'?webFormat(run,{top:111.36,bottom:531.4,pitch:22.68,left:83.71,right:741.35},indent):mode==='mixed'?run.map((b,i)=>({page:b.page,endPage:b.page,source:[i],text:b.text,heading:false})):formatBlocks(run,{indent});out.push(...fmt.map(b=>({...b,source:b.source.map(i=>i+offset)})));offset+=run.length;run=[]};for(const [i,p] of pages.entries()){if(!p.blocks.length)continue;const m=p.webMixed?'mixed':first>=0&&i>=first&&p.webGrid?'web':'general';if(mode!==m){flush();mode=m}run.push(...p.blocks)}flush();if(compact(out.map(b=>b.text).join(''))!==compact(all.map(b=>b.text).join('')))throw Error('字符保全失败');return out}
+
+// Lossless final boundary review, adapted from Novel Formatter's PDF-text rules:
+// quote-proven adjacency first, physical geometry for ordinary cross-page joins,
+// unresolved punctuation is evidence only. Never synthesize or delete a glyph.
+export function scanJapaneseQuotes(text){
+  const expected={'「':'」','『':'』'},stack=[],issues=[];
+  for(let i=0;i<text.length;i++){
+    const ch=text[i];
+    if(expected[ch])stack.push({ch,expected:expected[ch],offset:i});
+    else if(ch==='」'||ch==='』'){
+      if(!stack.length)issues.push({code:'orphan_closer',glyph:ch,offset:i});
+      else if(stack.at(-1).expected!==ch)issues.push({code:'mismatched_closer',glyph:ch,expected:stack.at(-1).expected,offset:i});
+      else stack.pop();
+    }
+  }
+  return {stack,issues};
+}
+function quoteProof(left,right){
+  const a=scanJapaneseQuotes(left);
+  if(!a.stack.length||a.issues.length)return false;
+  const b=scanJapaneseQuotes(left+right);
+  // A new same-level speaker is not automatically a continuation. A different
+  // nested opening quote is allowed only if the actual outer closer is present.
+  if(right.trimStart().startsWith(a.stack.at(-1).ch))return false;
+  return !b.stack.length&&!b.issues.length;
+}
+const boundaryStructural=b=>b.heading===true||webStructural(b.text.trim())||/^(?:第一巻[　 ]*完|[完終][　 ]*|了)$/u.test(b.text.trim());
+const lastPage=b=>Number(b.endPage)||Number(b.page);
+function boundaryContext(pages){
+  const raw=pages.flatMap(p=>p.blocks),pageMap=new Map(pages.map(p=>[p.page,p])),bottoms=bodyBottoms(raw),tops=new Map();
+  for(const p of pages){const candidates=p.blocks.filter(b=>b.orientation==='vertical'&&b.box&&b.box[3]-b.box[1]>=Math.max(1,b.box[2]-b.box[0])*10);if(candidates.length>=3)tops.set(p.page,Math.min(...candidates.map(b=>b.box[1])))}
+  function eligible(a,b){
+    if(!a||!b||boundaryStructural(a)||boundaryStructural(b))return false;
+    const gap=Number(b.page)-lastPage(a);if(gap<0||gap>1)return false;
+    if(pageMap.get(lastPage(a))?.webMixed||pageMap.get(Number(b.page))?.webMixed||pageMap.get(lastPage(a))?.skipped||pageMap.get(Number(b.page))?.skipped)return false;
+    const ai=a.source?.at(-1),bi=b.source?.[0],x=raw[ai],y=raw[bi];
+    if(!x||!y||x.orientation!==y.orientation||x.heading||y.heading||bi>ai+1)return false;
+    return bi>=ai||a.source.some(i=>i===bi);
+  }
+  function geometry(a,b,bridge=false){
+    const x=raw[a.source?.at(-1)],y=raw[b.source?.[0]];
+    if(!x||!y||Number(b.page)!==lastPage(a)+(bridge?2:1)||b.source[0]!==a.source.at(-1)+1||x.orientation!=='vertical'||y.orientation!=='vertical'||y.leading)return false;
+    const top=tops.get(y.page),glyph=Math.max(1,y.box[2]-y.box[0]);
+    const web=pageMap.get(x.page)?.webGrid&&pageMap.get(y.page)?.webGrid;
+    return web?(x.box[3]>=530.6&&Math.abs(x.box[0]-83.71)<1&&Math.abs(y.box[0]-741.35)<1&&Math.abs(y.box[1]-111.36)<.8):(top!==undefined&&Math.abs(y.box[1]-top)<=glyph*.55&&(fullish(x,bottoms)||((x.box[3]-x.region[1])/(x.region[3]-x.region[1])>=.92&&x.region[3]-x.box[3]<=Math.max(0,glyph*2))));
+  }
+  function imageBridge(a,b){
+    if(!a||!b||boundaryStructural(a)||boundaryStructural(b)||Number(b.page)!==lastPage(a)+2)return false;
+    const image=pageMap.get(lastPage(a)+1),lp=pageMap.get(lastPage(a)),rp=pageMap.get(Number(b.page));
+    if(!image?.skipped||!image.pureIllustration||image.blocks.length||lp?.webMixed||rp?.webMixed||lp?.skipped||rp?.skipped)return false;
+    const x=raw[a.source?.at(-1)],y=raw[b.source?.[0]];
+    if(!x||!y||x!==lp?.blocks.at(-1)||y!==rp?.blocks[0]||x.heading||y.heading)return false;
+    return geometry(a,b,true);
+  }
+  function indented(b){const y=raw[b.source?.[0]],top=tops.get(y?.page);return !!y&&(!!y.leading||(top!==undefined&&y.box[1]-top>=Math.max(5,(y.box[2]-y.box[0])*.65)))}
+  function authoredParagraph(b){const y=raw[b.source?.[0]];return !!(y&&pageMap.get(y.page)?.webGrid&&(y.leading||b.leading))}
+  return {raw,pageMap,bottoms,eligible,geometry,imageBridge,indented,authoredParagraph};
+}
+const grammarPrefix=/^(?:から|まで|より|って|ので|のに|けれど|ながら|つつ|たり|[がをにへとでの])/u;
+const explicitPrefix=/^[」』、。ぁぃぅぇぉっゃゅょァィゥェォッャュョー]/u;
+const postQuote=(l,r)=>/[」』]$/u.test(l)&&/^(?:から|まで|より|って|[をがにへとではのもや])/u.test(r);
+function continuation(a,b,ctx){
+  const l=a.text.trimEnd(),r=b.text.trimStart();
+  if(!ctx.geometry(a,b)||startsQuote(r))return false;
+  if(postQuote(l,r))return true;
+  if(strong.test(l))return false;
+  return /、$/u.test(l)||explicitPrefix.test(r)||grammarPrefix.test(r)||(/し$/u.test(l)&&/^く/u.test(r));
+}
+function appendBoundary(a,b,ctx,indent,code){
+  const source=ctx.raw[b.source[0]],synthetic=indent&&!b.leading&&!source?.leading&&b.text.startsWith('　')&&!(source?.text||'').startsWith('　');
+  const right=synthetic?b.text.slice(1):b.text;
+  const joined={...a,text:a.text+right,endPage:lastPage(b),source:[...new Set([...a.source,...b.source])].sort((x,y)=>x-y),
+    boundaryRepairs:[...(a.boundaryRepairs||[]),...(b.boundaryRepairs||[]),{code,page:b.page,fromPage:lastPage(a),source:[...b.source]}]};
+  const imageBreaks=[...(a.imageBreaks||[]),...(code==='illustration_quote_join'?[{page:lastPage(a)+1,offset:a.text.length}]:[]),...(b.imageBreaks||[]).map(x=>({...x,offset:a.text.length+x.offset-(synthetic?1:0)}))];
+  if(imageBreaks.length)joined.imageBreaks=imageBreaks;
+  delete joined.quoteIssues;delete joined.boundaryReview;delete joined.reviewDecision;
+  return joined;
+}
+function scoreBoundary(a,b,ctx){
+  if(!ctx.eligible(a,b)||ctx.authoredParagraph(b))return null;
+  const l=a.text.trimEnd(),r=b.text.trimStart(),left=scanJapaneseQuotes(l),open=left.stack.length>0&&!left.issues.length;
+  const gap=Number(b.page)-lastPage(a);
+  if(!l||!r||/^(?:#|[-*+]|[・●◼]|[0-9０-９]+[.)．、])/u.test(r))return null;
+  if(startsQuote(r)&&(!open||r.startsWith(left.stack.at(-1).ch)))return null;
+  if(gap===0&&!open)return null;
+  if(gap===1&&b.source[0]!==a.source.at(-1)+1)return null;
+  if(open&&scanJapaneseQuotes(l+r).issues.length)return null;
+  if(!open&&strong.test(l)&&(!postQuote(l,r)||(gap===1&&ctx.indented(b))))return null;
+  let score=gap===1?6:2;const reasons=[gap===1?'物理页相邻':'同页引号续接'];
+  if(!strong.test(l)||postQuote(l,r)){score+=4;reasons.push(postQuote(l,r)?'闭引号后存在语法续接':'前段未见强句末标点')}
+  if(open){score+=4;reasons.push('前段引号未闭合')}
+  if(grammarPrefix.test(r)||explicitPrefix.test(r)){score+=3;reasons.push('后段有续接词或标点')}
+  if(/^[\u3040-\u30ff\u3400-\u9fff々〃〆ヶヵー]/u.test(r)){score++;reasons.push('日文字符开头')}
+  if(ctx.geometry(a,b)){score+=2;reasons.push('版面坐标支持续接')}
+  else if(gap===1){score-=2;reasons.push('缺少足够版面证据')}
+  if(ctx.raw[b.source[0]]?.leading||b.leading){score-=3;reasons.push('原文段首缩进，倾向保留')}
+  if(score<6)return null;
+  return {score,confidence:score>=12?'medium':'low',fromPage:lastPage(a),toPage:b.page,reasons,leftSource:[...a.source],leftText:a.text};
+}
+// Track quotation scope independently of paragraph boundaries. Explicit PDF
+// indentation is not a signal to erase a paragraph inside a long speech.
+export function annotateQuoteScopes(pages,formatted,ctx=boundaryContext(pages)){
+  const out=formatted.map(b=>{const c={...b};delete c.quoteIssues;delete c.quoteFlow;return c});
+  const pairs={'「':'」','『':'』'},stack=[];let nextGroup=0,previous=null;
+  const issue=(i,code,glyph,offset,expected)=>{const b=out[i];(b.quoteIssues??=[]).push({code,glyph,offset,...(expected?{expected}:{})})};
+  function finish(){for(const x of stack)issue(x.index,'unclosed_quote',x.glyph,x.offset,x.expected);stack.length=0}
+  function markFlow(first,last){if(first===last)return;const id=++nextGroup;const common={id,fromPage:out[first].page,toPage:lastPage(out[last]),paragraphs:last-first+1};for(let i=first;i<=last;i++){(out[i].quoteFlow??=[]).push({...common,role:i===first?'start':i===last?'end':'inside'})}}
+  for(const [i,b] of out.entries()){
+    if(previous&&!ctx.eligible(previous,b)&&!ctx.imageBridge(previous,b))finish();
+    if(boundaryStructural(b)){
+      finish();previous=null;
+      // Titles are a hard scope boundary, but their own punctuation still needs review.
+      if(b.heading){const q=scanJapaneseQuotes(b.text);for(const x of q.issues)issue(i,x.code,x.glyph,x.offset,x.expected);for(const x of q.stack)issue(i,'unclosed_quote',x.ch,x.offset,x.expected)}
+      continue;
+    }
+    for(let offset=0;offset<b.text.length;offset++){
+      const glyph=b.text[offset];
+      if(pairs[glyph])stack.push({index:i,glyph,expected:pairs[glyph],offset});
+      else if(glyph==='」'||glyph==='』'){
+        if(!stack.length)issue(i,'orphan_closer',glyph,offset);
+        else if(stack.at(-1).expected!==glyph){issue(i,'mismatched_closer',glyph,offset,stack.at(-1).expected);finish()}
+        else {const opener=stack.pop();if(!stack.length)markFlow(opener.index,i)}
+      }
+    }
+    previous=b;
+  }
+  finish();return out;
+}
+function annotateBoundaries(pages,formatted,ctx=boundaryContext(pages)){
+  const out=annotateQuoteScopes(pages,formatted,ctx);
+  for(const [i,b] of out.entries()){
+    delete b.boundaryReview;
+    if(b.heading)continue;
+    const candidate=scoreBoundary(out[i-1],b,ctx);
+    if(candidate){
+      const keep=b.reviewDecision?.kind==='keep'&&b.reviewDecision.leftText===candidate.leftText&&JSON.stringify(b.reviewDecision.leftSource)===JSON.stringify(candidate.leftSource);
+      if(!keep)b.boundaryReview=candidate;
+    }
+  }
+  return out;
+}
+export function reviewFormattedBoundaries(pages,formatted,{indent=true}={}){
+  const ctx=boundaryContext(pages),out=[];
+  for(let i=0;i<formatted.length;i++){
+    const b={...formatted[i],source:[...(formatted[i].source||[])]},a=out.at(-1);
+    if(ctx.imageBridge(a,b)&&!ctx.authoredParagraph(b)&&quoteProof(a.text,b.text)){out[out.length-1]=appendBoundary(a,b,ctx,indent,'illustration_quote_join');continue}
+    if(ctx.eligible(a,b)&&!ctx.authoredParagraph(b)){
+      const q=quoteProof(a.text,b.text);
+      if(q||continuation(a,b,ctx)){out[out.length-1]=appendBoundary(a,b,ctx,indent,q?'balanced_quote_join':'cross_page_continuation');continue}
+      // Require exact closure within at most three following fragments, with
+      // original outer opener still present until closure. Never skip a block.
+      const initial=scanJapaneseQuotes(a.text);
+      if(initial.stack.length&&!initial.issues.length){
+        let joined=a;
+        for(let j=i;j<Math.min(formatted.length,i+3);j++){
+          const next=formatted[j],before=scanJapaneseQuotes(joined.text);
+          if(!ctx.eligible(joined,next)||ctx.authoredParagraph(next)||!before.stack.length||next.text.trimStart().startsWith(before.stack.at(-1).ch))break;
+          const trial=appendBoundary(joined,next,ctx,indent,'balanced_quote_join');
+          const after=scanJapaneseQuotes(trial.text);
+          if(after.issues.length)break;
+          if(!after.stack.length){out[out.length-1]=trial;i=j;joined=null;break}
+          if(after.stack[0].offset!==initial.stack[0].offset)break;
+          joined=trial;
+        }
+        if(joined===null)continue;
+      }
+    }
+    out.push(b);
+  }
+  if(compact(formatted.map(b=>b.text).join(''))!==compact(out.map(b=>b.text).join('')))throw Error('段落修复字符保全失败');
+  return annotateBoundaries(pages,out,ctx);
+}
+export function applyBoundaryReview(pages,formatted,index,decision,{indent=true}={}){
+  const ctx=boundaryContext(pages),a=formatted[index-1],b=formatted[index];
+  if(!Number.isInteger(index)||!b?.boundaryReview||!ctx.eligible(a,b)||!['merge','keep'].includes(decision))throw Error('当前段落没有可确认的续接边界');
+  const out=formatted.slice();
+  if(decision==='merge')out.splice(index-1,2,appendBoundary(a,b,ctx,indent,'manual_boundary_join'));
+  else out[index]={...b,reviewDecision:{kind:'keep',leftSource:[...a.source],leftText:a.text}};
+  if(compact(formatted.map(b=>b.text).join(''))!==compact(out.map(b=>b.text).join('')))throw Error('人工复核字符保全失败');
+  return annotateBoundaries(pages,out,ctx);
+}
+export function formatDocument(pages,options={}){
+  return reviewFormattedBoundaries(pages,formatDocumentBase(pages,options),options);
+}
+
+// The supported PDF template emits author notes as explicit, bold episode headings on separate
+// physical pages. Never infer notes from prose or delete a bare chapter title.
+export function filterChapterNotes(pages,{enabled=true,webProfile=false}={}){
+  const records=[];
+  if(!enabled||!webProfile)return {pages,records};
+  const normalize=s=>compact(String(s||'').normalize('NFKC'));
+  const note=b=>{if(!b?.heading||!b.titleBold)return null;const m=normalize(b.text).match(/^(.*)\((前書き?|後書き?|まえがき|あとがき)\)$/u);return m?{base:m[1],kind:/^(?:前書|まえ)/u.test(m[2])?'preface':'afterword'}:null};
+  const continuous=(a,b)=>{const x=a.blocks.at(-1),y=b.blocks[0];return !a.skipped&&!b.skipped&&b.page===a.page+1&&a.webGrid&&b.webGrid&&x&&y&&!y.heading&&x.orientation==='vertical'&&y.orientation==='vertical'&&Math.abs(x.box[0]-83.71)<1&&x.box[3]>=517&&Math.abs(y.box[0]-741.35)<1&&Math.abs(y.box[1]-111.36)<1};
+  // Two-column title wrapping is not a regular grid heading. Accept it for
+  // preface removal only when the next physical page repeats the complete
+  // bare title and both pages have the same verified title-column geometry.
+  const wrappedTitle=p=>{
+    if(!p||p.skipped||!webDimensions(p)||p.blocks.length<3)return null;
+    const [a,b,c]=p.blocks;
+    if(!a.titleBold||!b.titleBold||c.titleBold||[a,b].some(x=>x.orientation!=='vertical'||Math.abs(x.box[1]-125.33)>.8||Math.abs(x.box[2]-x.box[0]-14)>.4)||Math.abs(a.box[0]-741.35)>8||Math.abs(b.box[0]-718.67)>.8||a.box[0]-b.box[0]<16||a.box[0]-b.box[0]>24||Math.abs(a.box[3]-531.33)>1||b.box[0]-c.box[0]<22.68*2.5||p.blocks.slice(2).some(x=>x.heading))return null;
+    return normalize(a.text+b.text);
+  };
+  const noteTitle=s=>s?.match(/^(.+)\((前書き?|後書き?|まえがき|あとがき)\)$/u);
+  // Wrapped afterwords need both the preceding live episode's exact title
+  // and the following independent chapter start. Never delete across an
+  // intervening heading, skipped page, gap, or unproven continuation.
+  const provedTitle=p=>p&&!p.skipped?(wrappedTitle(p)||(p.blocks[0]?.heading&&p.blocks[0].titleBold?normalize(p.blocks[0].text):null)):null;
+  const previousTitle=(i,base)=>{
+    let empty=0;
+    for(let j=i-1;j>=0&&pages[i].page-pages[j].page<=12;j--){
+      const p=pages[j];if(p.skipped||pages[j+1].page!==p.page+1)return false;
+      // An empty physical page is not deleted. Permit a single verified
+      // number-only page in the backward evidence search, never a manual skip.
+      if(!p.blocks.length){if(++empty>1||!webDimensions(p)||p.small!==0||p.verifiedPageNumber!==String(p.page-1)||p.header)return false;continue}
+      const title=provedTitle(p);if(title)return title===base&&!noteTitle(title);
+      if(p.blocks.some(b=>b.heading||b.titleBold))return false;
+    }
+    return false;
+  };
+  const out=pages.slice();
+  for(let i=0;i<pages.length;i++){
+    const p=pages[i],b=p.blocks[0],info=note(b);
+    if(!info&&!p.skipped){
+      const title=wrappedTitle(p),next=pages[i+1],m=title?.match(/^(.+)\((前書き?|まえがき)\)$/u);
+      if(m&&next?.page===p.page+1&&wrappedTitle(next)===m[1]){
+        records.push({kind:'preface',title:b.text+p.blocks[1].text,fromPage:p.page,toPage:p.page,blocks:p.blocks.length,characters:[...compact(p.blocks.map(x=>x.text).join(''))].length,reason:'verified-wrapped-title-pair'});
+        out[i]={...p,skipped:true,noteFiltered:true,blocks:[]};continue;
+      }
+      const after=title?.match(/^(.+)\((後書き?|あとがき)\)$/u),nextTitle=provedTitle(next),nextNote=noteTitle(nextTitle);
+      if(after&&next?.page===p.page+1&&nextTitle&&nextTitle!==after[1]&&(!nextNote||(/^(?:前書|まえ)/u.test(nextNote[2])&&nextNote[1]!==after[1]))&&previousTitle(i,after[1])){
+        records.push({kind:'afterword',title:b.text+p.blocks[1].text,fromPage:p.page,toPage:p.page,blocks:p.blocks.length,characters:[...compact(p.blocks.map(x=>x.text).join(''))].length,reason:'verified-wrapped-afterword-pair'});
+        out[i]={...p,skipped:true,noteFiltered:true,blocks:[]};continue;
+      }
+    }
+    if(p.skipped||!info||p.blocks.slice(1).some(x=>x.heading))continue;
+    let end=i,boundary=null;
+    // A matching named preface or a subsequent independently recognized title
+    // bounds a note. Intermediate pages must be physical continuations.
+    for(let j=i+1;j<pages.length&&pages[j].page-p.page<=12;j++){
+      const q=pages[j],first=q.blocks[0];if(q.skipped||q.page!==pages[j-1].page+1||!first)break;
+      if(first.heading){const next=note(first);if(info.kind==='preface'&&info.base?(!next&&normalize(first.text)===info.base):true)boundary=j;break}
+      if(!continuous(pages[j-1],q))break;
+    }
+    if(boundary!==null)end=boundary-1;
+    const uncertainTail=boundary===null&&i+1<pages.length&&continuous(p,pages[i+1]);
+    // If a continuation is plausible but its end is unproven, retain the
+    // entire note rather than produce a truncated note or swallow an episode.
+    if(uncertainTail){records.push({kind:info.kind,title:b.text,fromPage:p.page,toPage:p.page,blocks:0,characters:0,retained:true,reason:'unproven-note-end'});continue}
+    const removed=pages.slice(i,end+1).flatMap(q=>q.blocks);
+    records.push({kind:info.kind,title:b.text,fromPage:p.page,toPage:pages[end].page,blocks:removed.length,characters:[...compact(removed.map(q=>q.text).join(''))].length,reason:boundary===null?'explicit-single-page-note':'verified-next-heading'});
+    for(let j=i;j<=end;j++)out[j]={...pages[j],skipped:true,noteFiltered:true,blocks:[]};
+    i=end;
+  }
+  return {pages:out,records};
+}

@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict';import fs from 'node:fs';import {inflateRawSync} from 'node:zlib';import http from 'node:http';import path from 'node:path';import {chromium} from 'playwright-core';import * as mupdf from 'mupdf';import {extractPage,formatBlocks,formatDocument,tracks,splitY,parseRanges,compact,reviewFormattedBoundaries,scanJapaneseQuotes,applyBoundaryReview} from '../site/core.mjs';import {makeEpub} from '../site/epub.mjs';
+function pdf(streams){const objs=['<< /Type /Catalog /Pages 2 0 R >>','', '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];const ids=[];for(const s of streams){const n=objs.length+1;ids.push(n);objs.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 420] /Resources << /Font << /F1 3 0 R >> >> /Contents '+(n+1)+' 0 R >>','<< /Length '+Buffer.byteLength(s)+' >>\nstream\n'+s+'\nendstream')}objs[1]='<< /Type /Pages /Count '+ids.length+' /Kids ['+ids.map(i=>i+' 0 R').join(' ')+'] >>';let str='%PDF-1.4\n',off=[0];for(let i=0;i<objs.length;i++){off.push(Buffer.byteLength(str));str+=(i+1)+' 0 obj\n'+objs[i]+'\nendobj\n'}const x=Buffer.byteLength(str);str+='xref\n0 '+off.length+'\n0000000000 65535 f \n'+off.slice(1).map(o=>String(o).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size '+off.length+' /Root 1 0 R >>\nstartxref\n'+x+'\n%%EOF\n';return Buffer.from(str)}
+const letter=(c,x,y)=>`BT /F1 12 Tf 1 0 0 1 ${x} ${y} Tm (${c}) Tj ET\n`;const vert=Array.from('ABCD').map((c,i)=>letter(c,240,370-i*18)).join('')+Array.from('EFGH').map((c,i)=>letter(c,220,370-i*18)).join('');const book=pdf(['0.7 g 20 20 260 380 re f BT /F1 12 Tf 25 370 Td (COVER EXCLUDED) Tj ET','BT /F1 12 Tf 25 370 Td (Sample body) Tj 0 -20 Td (Second line) Tj ET',vert,'0.5 g 20 20 260 380 re f BT /F1 12 Tf 25 370 Td (ILLUSTRATION EXCLUDED) Tj ET']);const doc=mupdf.Document.openDocument(new Uint8Array(book),'application/pdf');let p=doc.loadPage(1);let r=extractPage(p,2);p.destroy();assert.equal(r.orientation,'horizontal');assert.equal(compact(r.blocks.map(x=>x.text).join('')),'SamplebodySecondline');p=doc.loadPage(2);r=extractPage(p,3,{direction:'vertical'});p.destroy();assert.deepEqual(r.blocks.map(x=>x.text),['ABCD','EFGH']);doc.destroy();assert.deepEqual([...parseRanges('1,3-4',4)],[1,3,4]);assert.throws(()=>parseRanges('5',4));const cells=[];for(const y0 of [20,240])for(let col=0;col<4;col++)for(let row=0;row<12;row++)cells.push({x:100+20*col,y:y0+10*row,x0:100+20*col,x1:110+20*col,y0:y0+10*row,y1:y0+10*row+8,size:10});assert.ok(splitY(cells,300,400,'auto')!==null);assert.equal(splitY(cells,300,400,'off'),null);
+const out='qa-output';fs.mkdirSync(out,{recursive:true});const server=http.createServer((req,res)=>{const pathname=decodeURIComponent(new URL(req.url,'http://127.0.0.1').pathname),rel=pathname==='/'?'index.html':pathname.slice(1),file=path.resolve(process.env.NOVLINA_STATIC_ROOT||'dist',rel);if(!file.startsWith(path.resolve(process.env.NOVLINA_STATIC_ROOT||'dist')+path.sep)||!fs.existsSync(file)||!fs.statSync(file).isFile()){res.writeHead(404);return res.end()}const ct={'.html':'text/html; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.js':'text/javascript; charset=utf-8','.wasm':'application/wasm'}[path.extname(file)]||'application/octet-stream';res.setHeader('Content-Type',ct);fs.createReadStream(file).pipe(res)});await new Promise(r=>server.listen(0,'127.0.0.1',r));const url=process.env.NOVLINA_LIVE_URL||`http://127.0.0.1:${server.address().port}/`;const executablePath=process.env.CHROME_PATH||['/usr/bin/google-chrome','/usr/bin/chromium','/usr/bin/chromium-browser'].find(fs.existsSync);const browser=await chromium.launch({executablePath,headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});try{const page=await browser.newPage({viewport:{width:1440,height:1120},acceptDownloads:true});const errors=[],external=[],moduleRequests=[];page.on('pageerror',e=>{errors.push(String(e));console.log('PAGE ERROR',String(e))});page.on('console',m=>console.log('BROWSER',m.type(),m.text()));page.on('requestfailed',r=>console.log('FAILED REQUEST',r.url(),r.failure()));page.on('response',r=>console.log('RESPONSE',r.status(),r.url()));page.on('request',req=>{moduleRequests.push(new URL(req.url()).pathname);if(!req.url().startsWith(url)&&!req.url().startsWith('blob:'))external.push(req.url())});await page.goto(process.env.NOVLINA_LIVE_URL?new URL('index.html?revision='+encodeURIComponent(process.env.GITHUB_SHA||'live'),url).href:url);await page.locator('#file').setInputFiles({name:'synthetic.pdf',mimeType:'application/pdf',buffer:book});await page.waitForFunction(()=>!document.querySelector('#run').disabled||document.querySelector('#status').classList.contains('error')).catch(async e=>{console.log('STATUS',await page.locator('#status').innerText());throw e});assert.ok(await page.locator('#run').isEnabled(),await page.locator('#status').innerText());await page.locator('#tag-open').click();await page.waitForFunction(()=>document.querySelectorAll('#tag-grid img').length===4&&!document.querySelector('#tag-apply').disabled);await page.locator('#tag-grid [data-page="1"] select').selectOption('cover');await page.locator('#tag-range').fill('4');await page.locator('#tag-select-range').click();await page.locator('#tag-kind').selectOption('illustration');await page.locator('#tag-apply').click();assert.equal(await page.locator('#cover').inputValue(),'1');assert.equal(await page.locator('#images').inputValue(),'4');await page.locator('#tag-close').click();await page.locator('#run').click();await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('处理完成'));assert.match(await page.locator('#metrics').innerText(),/正文 2 页/);for(const fmt of ['json','txt','raw','epub']){const [d]=await Promise.all([page.waitForEvent('download'),page.locator(`[data-format=${fmt}]`).click()]);await d.saveAs(`${out}/test.${fmt}`)}const j=JSON.parse(fs.readFileSync(out+'/test.json','utf8'));assert.equal(j.settings.pageTags['1'],'cover');assert.equal(j.settings.pageTags['4'],'illustration');assert.equal(j.result.summary.body,2);assert.equal(await page.locator('#text').textContent(),fs.readFileSync(out+'/test.txt','utf8'));assert.equal(await page.locator('#full').getAttribute('aria-pressed'),'true');assert.equal(j.result.summary.skipped,2);assert.equal(compact(j.result.pages.flatMap(p=>p.blocks).map(b=>b.text).join('')),'SamplebodySecondlineABCDEFGH');const bytes=fs.readFileSync(out+'/test.epub');let off=0;const entries={};while(bytes.readUInt32LE(off)===0x04034b50){const size=bytes.readUInt32LE(off+18),n=bytes.readUInt16LE(off+26),extra=bytes.readUInt16LE(off+28),name=bytes.subarray(off+30,off+30+n).toString(),start=off+30+n+extra;const method=bytes.readUInt16LE(off+8),data=bytes.subarray(start,start+size);entries[name]=method===8?inflateRawSync(data):data;assert.equal(entries[name].length,bytes.readUInt32LE(off+22));off=start+size}assert.equal(Object.keys(entries)[0],'mimetype');assert.equal(entries.mimetype.toString(),'application/epub+zip');assert.equal(Object.keys(entries).filter(n=>n.endsWith('.jpg')).length,2);assert.match(entries['EPUB/content.opf'].toString(),/page-progression-direction="rtl"/);await page.locator('#run').click();await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('处理完成'));assert.match(await page.locator('#metrics').innerText(),/复用 2 页/);await page.locator('#threshold').fill('9');await page.locator('#run').click();await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('处理完成'));assert.match(await page.locator('#metrics').innerText(),/复用 0 页/);await page.locator('#page').fill('2');await page.locator('#preview').click();await page.waitForFunction(()=>!document.querySelector('#run').disabled||document.querySelector('#status').classList.contains('error')).catch(async e=>{console.log('STATUS',await page.locator('#status').innerText());throw e});assert.ok(await page.locator('#run').isEnabled(),await page.locator('#status').innerText());assert.match(await page.locator('#text').innerText(),/Sample/);assert.equal(await page.locator('#text').textContent(),fs.readFileSync(out+'/test.txt','utf8'));await page.locator('#single').click();await page.waitForFunction(()=>!document.querySelector('#run').disabled);assert.equal(await page.locator('#single').getAttribute('aria-pressed'),'true');assert.ok(!(await page.locator('#text').textContent()).includes('ABCD'));await page.locator('#full').click();assert.equal(await page.locator('#text').textContent(),fs.readFileSync(out+'/test.txt','utf8'));await page.screenshot({path:out+'/desktop.png',fullPage:true});await page.setViewportSize({width:390,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1));await page.screenshot({path:out+'/mobile.png',fullPage:true});await page.locator('#skip').fill('9999');await page.locator('#run').click();await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('超出范围'));assert.ok(await page.locator('[data-format=epub]').isDisabled());await page.locator('#cancel').click();assert.ok(await page.locator('#run').isDisabled());await page.locator('#file').setInputFiles({name:'blank.pdf',mimeType:'application/pdf',buffer:pdf(['0.5 g 20 20 260 380 re f'])});await page.waitForFunction(()=>!document.querySelector('#run').disabled||document.querySelector('#status').classList.contains('error')).catch(async e=>{console.log('STATUS',await page.locator('#status').innerText());throw e});assert.ok(await page.locator('#run').isEnabled(),await page.locator('#status').innerText());await page.locator('#cover').fill('0');await page.locator('#images').fill('');await page.locator('#skip').fill('');await page.locator('#run').click();await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('没有可用文字层'));assert.ok(await page.locator('[data-format=epub]').isDisabled());assert.deepEqual(errors,[]);assert.deepEqual(external,[]);assert.ok(moduleRequests.some(p=>p.endsWith('/cff-repair.mjs')),'CFF repair module not requested');assert.ok(moduleRequests.some(p=>p.endsWith('/type2-outline.mjs')),'Type2 outline module not requested');for(const n of ['app','worker','core','epub'])assert.ok(moduleRequests.some(p=>p.endsWith('/'+n+'-v050.js')),n+' versioned module not requested');assert.ok(!moduleRequests.some(p=>/\/(app|worker|core|epub)\.mjs$/.test(p)),'unversioned module requested');console.log('PASS: actual WASM, vertical and horizontal geometry, 2-up detector, file preview, processing, 4 exports, EPUB image+nav+RTL, invalid input, cancel, empty PDF, responsive layout, no external requests.')}finally{await browser.close();server.close()}
+
+const wb=(text,x,y,end,heading=false,leading='')=>({page:1,part:'full',orientation:'vertical',text,box:[x,y,x+14,end],region:[0,0,841.89,595.28],damage:[],heading,leading});
+const ws=[wb('００１',735.68,111.36,153.36,true),wb('「用語」は本文　です。',718.67,111.36,531.4),wb('次の文が続',695.99,111.36,531.4),wb('きます。',673.31,111.36,181.36),wb('独立段落。',627.95,111.36,181.36)];
+const wf=formatDocument([{page:1,webGrid:true,blocks:ws}],{webProfile:true});
+assert.equal(wf.filter(x=>x.heading).length,1);assert.equal(wf[1].text,'「用語」は本文　です。');assert.equal(wf[2].text,'次の文が続きます。');assert.equal(wf[3].text,'独立段落。');assert.equal(compact(wf.map(x=>x.text).join('')),compact(ws.map(x=>x.text).join('')));
+console.log('PASS: web profile heading, quoted term, original space, physical continuation, blank column');
+
+const mockPage=(title,bold=true,tx=735.68,ty=125.33)=>({getBounds:()=>[0,0,841.89,595.28],toStructuredText:()=>({destroy(){},walk(cb){for(const [s,x,y] of [[title,tx,ty],['通常の本文。',650.64,111.36]]){cb.beginLine([],1,[0,1]);for(const [i,c] of [...s].entries()){const z=y+i*14;cb.onChar(c,[x,z],{isBold:()=>x===tx&&bold,destroy(){}},14,[x,z,x+14,z,x,z+14,x+14,z+14])}}}})});
+const custom=extractPage(mockPage('星の物語'),1,{webProfile:true});assert.ok(custom.webGrid);assert.equal(custom.blocks[0].heading,true);assert.equal(custom.blocks[0].text,'星の物語');
+const notice=extractPage(mockPage('注意事項'),1,{webProfile:true});assert.ok(!notice.webGrid);assert.ok(!notice.blocks[0].heading);
+const db=[wb('任意の題名',735.68,125.33,181.36,true),wb('文が続く―――',650.64,111.36,531.4),wb('―次の文。',627.96,111.36,181.36),wb('空白列の後。',582.60,111.36,181.36)];
+const df=formatDocument([{page:1,webGrid:true,blocks:db}],{webProfile:true});assert.equal(df.length,3);assert.equal(df[1].text,'文が続く――――次の文。');assert.equal(df[2].text,'空白列の後。');
+console.log('PASS: arbitrary geometric title, metadata exclusion, repeated-dash continuation and blank-column boundary');
+
+const gridTitle=extractPage(mockPage('任意の題名',true,741.35,195.33),4,{webProfile:true});
+assert.ok(gridTitle.webGrid);assert.equal(gridTitle.blocks[0].heading,true);
+const ordinary=extractPage(mockPage('普通の文章。',false,741.35,125.36),4,{webProfile:true});
+assert.ok(ordinary.webGrid);assert.equal(ordinary.blocks[0].heading,false);
+const separator=extractPage(mockPage('◆◆◆',true,741.35,125.33),4,{webProfile:true});
+assert.equal(separator.blocks[0].heading,false);
+const notes=extractPage(mockPage('〜４〜（後書き）',true,741.35,125.33),4,{webProfile:true});
+assert.equal(notes.blocks[0].heading,true);
+console.log('PASS: font-based heading recognition, alternate grid position, indented title, ordinary paragraph and separator rejection, author notes');
+
+// Boundary regressions from selectable-PDF formatting: preserve glyph order.
+const Q=(t,p,i)=>({page:p,endPage:p,source:[i],text:t,heading:false});
+const R=(t,p)=>({page:p,part:'full',orientation:'vertical',text:t,box:[100,110,114,530],region:[0,0,842,595],damage:[]});
+const verifyPair=(a,b,p2=2)=>{const x=R(a,1),y=R(b,p2),pages=p2===1?[{page:1,blocks:[x,y]}]:[{page:1,blocks:[x]},{page:p2,blocks:[y]}];return reviewFormattedBoundaries(pages,[Q(a,1,0),Q(b,p2,1)])};
+for(const [a,b] of [
+  ['「『配色』には四つの分類がある。すなわち、『赤』『青』『黄』『緑』。','『赤』は見本の最初の色だ」'],
+  ['「この箱を棚にしまったのなら、','『整理係』に連絡する必要はない」'],
+  ['『試作品』の札を手に取る。周辺で「これは？」「箱……。','『見本』か？」などという声があがる。'],
+  ['「確認したいんだけど、君、','『係』を替わったんだって？」'],
+  ['「私と','　は予定が根本から違うんですよ！」'],
+  ['「未完の台詞','」'],
+  ['『外側の引用','「内側」まで含む』']
+]){
+  const out=verifyPair(a,b);assert.equal(out.length,1);assert.equal(compact(out[0].text),compact(a+b));assert.equal(out[0].endPage,2);assert.equal(out[0].boundaryRepairs[0].code,'balanced_quote_join');assert.ok(!out[0].quoteIssues);
+}
+assert.equal(verifyPair('「未完','「別の台詞」').length,2);
+assert.ok(verifyPair('「未完','「別の台詞」')[0].quoteIssues);
+assert.equal(verifyPair('「未完','続き」',3).length,2);
+assert.equal(verifyPair('「完結」','「新しい話」').length,2);
+assert.equal(verifyPair('『未完','誤った閉じ」').length,2);
+assert.equal(scanJapaneseQuotes('「『入れ子』」').issues.length,0);
+assert.equal(scanJapaneseQuotes('」').issues[0].code,'orphan_closer');
+assert.equal(scanJapaneseQuotes('「』').issues[0].code,'mismatched_closer');
+assert.equal(verifyPair('「同じページ','続き」',1).length,1);
+console.log('PASS: lossless cross-page quote repair, nested dialogue, orphan/mismatch review, structural guards');
+
+// Continuation review: multi-fragment closure, hard boundaries, reversible decisions.
+const RP=(text,page,source)=>({page,endPage:page,source:[source],text,heading:false});
+const rawP=(text,page)=>({...R(text,page),box:[100,110,114,300]});
+const makeReview=(texts,pnums=texts.map((_,i)=>i+1))=>{
+  const pages=[...new Set(pnums)].map(page=>({page,blocks:texts.flatMap((t,i)=>pnums[i]===page?[rawP(t,page)]:[])}));
+  return {pages,formatted:texts.map((t,i)=>RP(t,pnums[i],i))};
+};
+const three=makeReview(['「物語は','まだ続く','最後の言葉」']);
+const closed=reviewFormattedBoundaries(three.pages,three.formatted);
+assert.equal(closed.length,1);assert.equal(closed[0].text,'「物語はまだ続く最後の言葉」');assert.equal(closed[0].endPage,3);assert.equal(closed[0].boundaryRepairs.length,2);
+const uncertain=makeReview(['彼は森の奥へ','進んだ。']);
+const pending=reviewFormattedBoundaries(uncertain.pages,uncertain.formatted);
+assert.equal(pending.length,2);assert.ok(pending[1].boundaryReview);assert.equal(pending[1].boundaryReview.confidence,'low');
+const manual=applyBoundaryReview(uncertain.pages,pending,1,'merge');
+assert.equal(manual.length,1);assert.equal(manual[0].text,'彼は森の奥へ進んだ。');assert.equal(manual[0].boundaryRepairs[0].code,'manual_boundary_join');
+assert.equal(pending.length,2);assert.ok(pending[1].boundaryReview);
+const keep=applyBoundaryReview(uncertain.pages,pending,1,'keep');assert.equal(keep.length,2);assert.ok(!keep[1].boundaryReview);assert.equal(keep[1].reviewDecision.kind,'keep');
+for(const test of [
+  makeReview(['前段は終わった。','新しい段落。']),
+  makeReview(['「未完','「別の話」','続き」']),
+  makeReview(['「未完','続き」'],[1,3]),
+  makeReview(['「未完','誤った閉じ』']),
+]){
+  const out=reviewFormattedBoundaries(test.pages,test.formatted);assert.equal(out.length,test.formatted.length);
+  assert.equal(compact(out.map(b=>b.text).join('')),compact(test.formatted.map(b=>b.text).join('')));
+}
+const headingGuard=makeReview(['「未完','第一章','続き」']);headingGuard.formatted[1].heading=true;assert.equal(reviewFormattedBoundaries(headingGuard.pages,headingGuard.formatted).length,3);
+console.log('PASS: three-fragment closure, conservative scored review, manual merge/keep, structural and new-speaker guards');
+
+// Verified illustration bridges require a single pure, explicitly retained image.
+const imageLeft=R('「未完の台詞',1),imageRight=R('続き」',3),filler1=R('次の文章。',3),filler2=R('別の文章。',3);
+const imagePages=[{page:1,blocks:[imageLeft]},{page:2,skipped:true,pureIllustration:true,blocks:[]},{page:3,blocks:[imageRight,filler1,filler2]}];
+const imageFmt=[Q(imageLeft.text,1,0),Q(imageRight.text,3,1),Q(filler1.text,3,2),Q(filler2.text,3,3)];
+const bridged=reviewFormattedBoundaries(imagePages,imageFmt);assert.equal(bridged.length,3);assert.equal(bridged[0].text,'「未完の台詞続き」');assert.equal(bridged[0].boundaryRepairs[0].code,'illustration_quote_join');assert.deepEqual(bridged[0].imageBreaks,[{page:2,offset:imageLeft.text.length}]);assert.ok(!bridged[0].quoteIssues);
+assert.equal(reviewFormattedBoundaries(imagePages.map(p=>p.page===2?{...p,pureIllustration:false}:p),imageFmt).length,4);
+assert.equal(reviewFormattedBoundaries(imagePages,imageFmt.map((b,i)=>i===1?{...b,text:'「新しい話」'}:b)).length,4);
+const gapImagePages=[imagePages[0],imagePages[1],{page:3,skipped:true,pureIllustration:true,blocks:[]},{page:4,blocks:[{...imageRight,page:4},{...filler1,page:4},{...filler2,page:4}]}];
+assert.equal(reviewFormattedBoundaries(gapImagePages,imageFmt.map(b=>b.page===3?{...b,page:4,endPage:4}:b)).length,4);
+const anchorBlob=await makeEpub(bridged,{images:[{page:2,cover:false,bytes:new Uint8Array([255,216,255,217])}],compress:false});
+const anchorBytes=Buffer.from(await anchorBlob.arrayBuffer());assert.ok(anchorBytes.includes(Buffer.from('<p>「未完の台詞<span class="illustration"><img src="image-0.jpg" alt="插图"/></span>続き」</p>')));
+console.log('PASS: single pure-image bridge, blocked non-illustrations and multiple gaps, exact EPUB inline anchor');

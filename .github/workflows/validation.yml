@@ -1,0 +1,24 @@
+name: Browser validation
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: node tests/outline.mjs
+      - run: node tests/wasm-loader.mjs
+      - run: node tests/embedded-loader.mjs
+      - run: npm run build
+      - name: Verify root static assets against build and manifest
+        run: |
+          node --input-type=module -e 'import fs from "node:fs"; import {createHash} from "node:crypto"; const m=JSON.parse(fs.readFileSync("SHA256.json")); const generated=JSON.parse(fs.readFileSync("dist/SHA256.json")); const keys=o=>Object.keys(o).sort(); if(JSON.stringify(keys(m))!==JSON.stringify(keys(generated)))throw Error("Manifest file set mismatch"); for(const [f,sha] of Object.entries(m)){if(generated[f]!==sha)throw Error("Manifest hash mismatch "+f); for(const p of [f,"dist/"+f])if(createHash("sha256").update(fs.readFileSync(p)).digest("hex")!==sha)throw Error("Mismatch "+p); console.log("Verified "+f)}'
+      - run: npm test
+        env:
+          NOVLINA_STATIC_ROOT: "."

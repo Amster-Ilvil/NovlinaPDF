@@ -1,0 +1,1049 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="light dark">
+  <title>NovlinaPDF · PDF 文字层</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Segoe UI", system-ui, sans-serif;
+      --font-serif: ui-serif, "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif CJK JP", "Songti SC", serif;
+      --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+
+      --bg-window: #f5f5f7;
+      --bg-sidebar: #f0f1f4;
+      --bg-surface: #ffffff;
+      --bg-canvas: #e9ebef;
+      --bg-control: #ffffff;
+      --bg-control-hover: #f2f4f7;
+      --bg-subtle: #f5f6f8;
+
+      --text-primary: #1d1d1f;
+      --text-secondary: #6e6e73;
+      --text-tertiary: #86868b;
+
+      --border-hairline: rgba(0, 0, 0, 0.09);
+      --border-control: rgba(0, 0, 0, 0.14);
+      --border-strong: rgba(0, 0, 0, 0.22);
+
+      --accent: #0071e3;
+      --accent-hover: #0066cc;
+      --accent-soft: rgba(0, 113, 227, 0.1);
+      --focus-ring: rgba(0, 113, 227, 0.35);
+
+      --danger: #d70015;
+      --danger-soft: rgba(215, 0, 21, 0.08);
+
+      --shadow-control: 0 1px 1px rgba(0, 0, 0, 0.04);
+      --shadow-page: 0 2px 10px rgba(0, 0, 0, 0.1), 0 0 0 1px rgba(0, 0, 0, 0.06);
+      --radius-sm: 6px;
+      --radius-md: 8px;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        color-scheme: dark;
+        --bg-window: #161618;
+        --bg-sidebar: #1c1c1f;
+        --bg-surface: #222226;
+        --bg-canvas: #141416;
+        --bg-control: #2c2c31;
+        --bg-control-hover: #35353b;
+        --bg-subtle: #26262b;
+
+        --text-primary: #f5f5f7;
+        --text-secondary: #98989d;
+        --text-tertiary: #6e6e73;
+
+        --border-hairline: rgba(255, 255, 255, 0.09);
+        --border-control: rgba(255, 255, 255, 0.14);
+        --border-strong: rgba(255, 255, 255, 0.22);
+
+        --accent: #0a84ff;
+        --accent-hover: #3399ff;
+        --accent-soft: rgba(10, 132, 255, 0.16);
+        --focus-ring: rgba(10, 132, 255, 0.45);
+
+        --danger: #ff453a;
+        --danger-soft: rgba(255, 69, 58, 0.14);
+
+        --shadow-control: 0 1px 1px rgba(0, 0, 0, 0.25);
+        --shadow-page: 0 4px 16px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.08);
+      }
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      font: 13px/1.45 var(--font-sans);
+      background: var(--bg-window);
+      color: var(--text-primary);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .app {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    /* Top Titlebar */
+    .topbar {
+      height: 44px;
+      flex: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 0 14px;
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+    }
+
+    .brand-icon {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      display: grid;
+      place-items: center;
+      background: var(--accent-soft);
+      color: var(--accent);
+      flex: none;
+    }
+
+    .brand-icon svg {
+      width: 15px;
+      height: 15px;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 650;
+      letter-spacing: -0.01em;
+      white-space: nowrap;
+    }
+
+    .brand-sep {
+      color: var(--border-strong);
+      user-select: none;
+    }
+
+    .brand-sub {
+      font-size: 12px;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .topbar-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: none;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 8px;
+      border-radius: 5px;
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-subtle);
+      color: var(--text-secondary);
+      font-size: 11px;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+
+    .badge-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #30d158;
+    }
+
+    /* Main Workspace */
+    .workspace {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 336px minmax(0, 1fr);
+    }
+
+    /* Left Sidebar */
+    .sidebar {
+      background: var(--bg-sidebar);
+      border-right: 1px solid var(--border-hairline);
+      overflow-y: auto;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .group {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      padding: 11px 12px;
+    }
+
+    .group-title {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin: 0 0 10px;
+      font-size: 11px;
+      font-weight: 650;
+      color: var(--text-secondary);
+      letter-spacing: 0.02em;
+      text-transform: uppercase;
+    }
+
+    .group-title svg {
+      width: 13px;
+      height: 13px;
+      color: var(--text-tertiary);
+    }
+
+    /* Dropzone */
+    .drop {
+      border: 1px dashed var(--border-strong);
+      border-radius: var(--radius-sm);
+      background: var(--bg-subtle);
+      padding: 12px 10px;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 7px;
+      transition: border-color 0.15s, background-color 0.15s;
+    }
+
+    .drop.drag {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .drop-head {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .drop-head svg {
+      width: 15px;
+      height: 15px;
+      color: var(--accent);
+    }
+
+    .drop input[type="file"] {
+      width: 100%;
+      font-size: 11.5px;
+      color: var(--text-secondary);
+      background: var(--bg-control);
+      border: 1px solid var(--border-control);
+      border-radius: var(--radius-sm);
+      padding: 3px;
+      cursor: pointer;
+    }
+
+    .drop input[type="file"]::file-selector-button {
+      font: inherit;
+      font-weight: 500;
+      color: var(--text-primary);
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-hairline);
+      border-radius: 4px;
+      padding: 3px 8px;
+      margin-right: 8px;
+      cursor: pointer;
+    }
+
+    .drop small {
+      font-size: 11px;
+      color: var(--text-tertiary);
+      line-height: 1.35;
+    }
+
+    /* Form Controls */
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px 10px;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--text-secondary);
+    }
+
+    .field.full {
+      grid-column: 1 / -1;
+    }
+
+    input, select, button {
+      font: inherit;
+      color: inherit;
+    }
+
+    input:not([type="checkbox"]):not([type="file"]),
+    select {
+      width: 100%;
+      min-width: 0;
+      height: 28px;
+      padding: 0 8px;
+      font-size: 12.5px;
+      color: var(--text-primary);
+      background: var(--bg-control);
+      border: 1px solid var(--border-control);
+      border-radius: var(--radius-sm);
+      box-shadow: var(--shadow-control);
+      transition: border-color 0.12s, box-shadow 0.12s;
+    }
+
+    input::placeholder {
+      color: var(--text-tertiary);
+    }
+
+    input:disabled, select:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--focus-ring);
+    }
+
+    .check-row {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-primary);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    input[type="checkbox"] {
+      width: 14px;
+      height: 14px;
+      margin: 0;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    /* Buttons */
+    button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      height: 28px;
+      padding: 0 10px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-primary);
+      background: var(--bg-control);
+      border: 1px solid var(--border-control);
+      border-radius: var(--radius-sm);
+      box-shadow: var(--shadow-control);
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 0.12s, border-color 0.12s, opacity 0.12s;
+    }
+
+    button svg {
+      width: 13px;
+      height: 13px;
+      flex: none;
+    }
+
+    button:not(:disabled):hover {
+      background: var(--bg-control-hover);
+      border-color: var(--border-strong);
+    }
+
+    button.primary {
+      background: var(--accent);
+      color: #ffffff;
+      border-color: transparent;
+      font-weight: 550;
+    }
+
+    button.primary:not(:disabled):hover {
+      background: var(--accent-hover);
+      border-color: transparent;
+    }
+
+    button:disabled {
+      opacity: 0.42;
+      cursor: default;
+      box-shadow: none;
+    }
+
+    .action-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border-hairline);
+    }
+
+    .action-btns {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    /* Status & Progress */
+    .status-box {
+      margin-top: 10px;
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-hairline);
+    }
+
+    #status {
+      font-size: 12px;
+      font-weight: 550;
+      color: var(--text-primary);
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      line-height: 1.4;
+    }
+
+    #status.error {
+      color: var(--danger);
+    }
+
+    progress {
+      width: 100%;
+      height: 5px;
+      margin: 7px 0 0;
+      display: block;
+      appearance: none;
+      -webkit-appearance: none;
+      border: none;
+      border-radius: 999px;
+      background: var(--border-hairline);
+      overflow: hidden;
+    }
+
+    progress::-webkit-progress-bar {
+      background: var(--border-hairline);
+      border-radius: 999px;
+    }
+
+    progress::-webkit-progress-value {
+      background: var(--accent);
+      border-radius: 999px;
+      transition: width 0.15s ease;
+    }
+
+    progress::-moz-progress-bar {
+      background: var(--accent);
+      border-radius: 999px;
+    }
+
+    #metrics {
+      margin-top: 7px;
+      font-size: 11px;
+      line-height: 1.55;
+      color: var(--text-secondary);
+      white-space: pre-wrap;
+      font-variant-numeric: tabular-nums;
+    }
+
+    #metrics:empty {
+      display: none;
+    }
+
+    /* Export Buttons */
+    .export-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px;
+      margin-top: 10px;
+    }
+
+    .export-grid [data-format="epub"] {
+      grid-column: 1 / -1;
+      height: 30px;
+    }
+
+    .export-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 9px;
+      padding-top: 9px;
+      border-top: 1px solid var(--border-hairline);
+    }
+
+    .hint-text {
+      display: block;
+      margin-top: 7px;
+      font-size: 11px;
+      color: var(--text-tertiary);
+      line-height: 1.4;
+    }
+
+    /* Right Dual-Pane Workspace */
+    .panes {
+      min-width: 0;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      background: var(--bg-window);
+    }
+
+    .pane {
+      min-width: 0;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .pane + .pane {
+      border-left: 1px solid var(--border-hairline);
+    }
+
+    .pane-toolbar {
+      height: 40px;
+      flex: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 0 12px;
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .pane-title {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-primary);
+      white-space: nowrap;
+    }
+
+    .pane-title svg {
+      width: 14px;
+      height: 14px;
+      color: var(--text-secondary);
+    }
+
+    .toolbar-controls {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .segmented {
+      display: inline-flex;
+      align-items: center;
+    }
+
+    .segmented button,
+    .segmented input {
+      border-radius: 0;
+      margin-left: -1px;
+      height: 26px;
+    }
+
+    .segmented > :first-child {
+      margin-left: 0;
+      border-top-left-radius: var(--radius-sm);
+      border-bottom-left-radius: var(--radius-sm);
+    }
+
+    .segmented > :last-child {
+      border-top-right-radius: var(--radius-sm);
+      border-bottom-right-radius: var(--radius-sm);
+    }
+
+    .segmented button:focus-visible,
+    .segmented input:focus-visible {
+      position: relative;
+      z-index: 2;
+    }
+
+    #page {
+      width: 56px;
+      text-align: center;
+      padding: 0 4px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .pane-toolbar button {
+      height: 26px;
+      padding: 0 8px;
+      font-size: 11.5px;
+    }
+
+    .pane-hint {
+      font-size: 11px;
+      color: var(--text-tertiary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Preview Canvas */
+    .preview-stage {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 14px;
+      background: var(--bg-canvas);
+      overflow: hidden;
+      position: relative;
+    }
+
+    .preview-stage img {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+      border-radius: 2px;
+      box-shadow: var(--shadow-page);
+      background: #ffffff;
+    }
+
+    .preview-stage img:not([src]) {
+      display: none;
+    }
+
+    .preview-stage:has(img:not([src]))::after {
+      content: '导入 PDF 后点击「查看」预览原页';
+      color: var(--text-tertiary);
+      font-size: 12.5px;
+    }
+
+    /* Extracted Text Area */
+    .text-stage {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      background: var(--bg-surface);
+    }
+
+    #text {
+      flex: 1;
+      min-height: 0;
+      margin: 0;
+      padding: 18px 22px;
+      font: 15px/1.85 var(--font-serif);
+      color: var(--text-primary);
+      white-space: pre-wrap;
+      overflow: auto;
+      overflow-wrap: anywhere;
+      tab-size: 2;
+    }
+
+    #text:empty::before {
+      content: '处理整卷或预览单页后，在此对照显示提取文字';
+      color: var(--text-tertiary);
+      font: 12.5px/1.5 var(--font-sans);
+    }
+
+    /* Bottom Status / Footer Bar */
+    .statusbar {
+      height: 28px;
+      flex: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      padding: 0 14px;
+      background: var(--bg-surface);
+      border-top: 1px solid var(--border-hairline);
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+
+    .statusbar a {
+      color: var(--text-secondary);
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .statusbar a:hover {
+      color: var(--accent);
+      text-decoration: underline;
+    }
+
+    .statusbar-links {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    /* Responsive: Tablet & Mobile */
+    @media (max-width: 1024px) {
+      html, body {
+        height: auto;
+      }
+      .app {
+        height: auto;
+        min-height: 100vh;
+        overflow: visible;
+      }
+      .workspace {
+        grid-template-columns: 1fr;
+      }
+      .sidebar {
+        border-right: none;
+        border-bottom: 1px solid var(--border-hairline);
+        overflow: visible;
+      }
+      .preview-stage,
+      .text-stage {
+        flex: none;
+        height: 520px;
+      }
+    }
+
+    @media (max-width: 720px) {
+      .brand-sep, .brand-sub {
+        display: none;
+      }
+      .panes {
+        grid-template-columns: 1fr;
+      }
+      .pane + .pane {
+        border-left: none;
+        border-top: 1px solid var(--border-hairline);
+      }
+      .pane-toolbar {
+        height: auto;
+        flex-wrap: wrap;
+        padding: 8px 10px;
+      }
+      .pane-hint {
+        display: none;
+      }
+      .preview-stage,
+      .text-stage {
+        height: 440px;
+      }
+      .statusbar {
+        height: auto;
+        padding: 8px 12px;
+        flex-wrap: wrap;
+        justify-content: center;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition: none !important;
+      }
+    }
+    /* Page labels: bounded, paginated thumbnail review. */
+    .tag-summary { font-size: 12px; color: var(--text-secondary); margin: 7px 0; overflow-wrap:anywhere; }
+    #tag-open { width: 100%; height: 32px; }
+    .tag-current-row { display:flex; align-items:center; gap:8px; margin-top:8px; }
+    .tag-current-row label { flex:none; font-size:12px; }
+    #tag-current { flex:1; min-width:0; }
+    #tag-dialog { width:min(1080px,calc(100% - 24px)); max-height:calc(100vh - 24px); max-height:calc(100dvh - 24px); padding:0; border:1px solid var(--border-control); border-radius:12px; background:var(--bg-surface); color:var(--text-primary); box-shadow:0 16px 64px #0004; overflow:auto; }
+    #tag-dialog::backdrop { background:#0006; }
+    .tag-header { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:12px 16px; border-bottom:1px solid var(--border-hairline); }
+    .tag-header h2 { font-size:15px; margin:0; }
+    .tag-tools { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:10px 16px; }
+    .tag-tools input:not([type=checkbox]) { width:130px; max-width:100%; }
+    .tag-tools select { width:auto; max-width:100%; }
+    #tag-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(140px,1fr)); gap:8px; padding:8px 16px 14px; }
+    .tag-card { min-width:0; border:1px solid var(--border-control); border-radius:8px; padding:7px; display:flex; flex-direction:column; gap:5px; background:var(--bg-subtle); }
+    .tag-card[data-kind]:not([data-kind="body"]) { border-color:var(--accent); }
+    .tag-card-head { display:flex; justify-content:space-between; align-items:center; gap:4px; font-size:12px; }
+    .tag-card-head label { display:flex; align-items:center; gap:4px; }
+    .tag-thumb { display:flex; width:100%; height:156px; padding:4px; overflow:hidden; white-space:normal; background:var(--bg-canvas); }
+    .tag-thumb img { width:100%; height:100%; object-fit:contain; }
+    .tag-card small { min-height:16px; font-size:11px; color:var(--text-secondary); }
+    .tag-footer { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; padding:10px 16px; border-top:1px solid var(--border-hairline); }
+    #tag-message { padding:0 16px; font-size:12px; color:var(--text-secondary); overflow-wrap:anywhere; }
+    @media(max-width:450px) { #tag-grid { grid-template-columns:repeat(2,minmax(0,1fr)); padding:8px; } .tag-tools,.tag-header,.tag-footer { padding:8px; } .tag-thumb { height:130px; } #tag-message { padding:0 8px; } }
+    #text { position:relative; }
+    .reader-tools { display:flex; align-items:center; flex-wrap:wrap; gap:6px; padding:6px 10px; border-bottom:1px solid var(--border-hairline); background:var(--bg-surface); }
+    #chapter-nav { width: min(170px, 45%); }
+    #reader-info { flex:1; min-width:0; color:var(--text-secondary); font-size:11px; overflow-wrap:anywhere; }
+    .toolbar-controls button[aria-pressed="true"] { background:var(--accent-soft); color:var(--accent); border-color:var(--accent); }
+    .reader-heading { font-weight:650; }
+    @media(max-width:450px) { .reader-tools { padding:6px 8px; } #reader-info { flex-basis:100%; } }
+    #quote-nav { width:min(230px, 55%); }
+    .quote-review { background:#f5b94235; text-decoration:underline dotted #b98017; text-underline-offset:3px; }
+    #review-evidence { flex:none; padding:8px 10px; background:var(--bg-subtle); border-bottom:1px solid var(--border-hairline); }
+    #review-evidence[hidden] { display:none; }
+    #review-detail { font:12px/1.5 var(--font-sans); white-space:pre-wrap; overflow-wrap:anywhere; max-height:124px; overflow:auto; }
+    .review-actions { display:flex; gap:6px; margin-top:6px; flex-wrap:wrap; }
+    .review-candidate { text-decoration:underline dotted; text-underline-offset:3px; cursor:pointer; }
+    .quote-review { cursor:pointer; }
+    #quote-nav { max-width:100%; }
+    .quote-flow { text-decoration:underline dotted; text-decoration-color:var(--border-hairline); text-underline-offset:3px; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H12v18H6.5A2.5 2.5 0 0 1 4 18.5z"/>
+            <path d="M20 5.5A2.5 2.5 0 0 0 17.5 3H12v18h5.5a2.5 2.5 0 0 0 2.5-2.5z"/>
+          </svg>
+        </span>
+        <h1>NovlinaPDF</h1>
+        <span class="brand-sep" aria-hidden="true">/</span>
+        <span class="brand-sub">日文小说 · PDF 转 TXT / EPUB</span>
+      </div>
+      <div class="topbar-meta">
+        <span class="badge"><span class="badge-dot" aria-hidden="true"></span>v0.5 · 本地运行</span>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <aside class="sidebar">
+        <section class="group">
+          <h2 class="group-title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+            导入 PDF
+          </h2>
+          <div class="drop" id="drop">
+            <div class="drop-head">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              <span>拖入或选择 PDF 文件</span>
+            </div>
+            <input id="file" type="file" accept="application/pdf,.pdf">
+            <small>仅支持带文字层的 PDF，全程本地解析不上传</small>
+          </div>
+        </section>
+
+        <section class="group" aria-label="页面标签">
+          <h2 class="group-title">页面标签 · 提取前分类</h2>
+          <button id="tag-open" disabled>页面缩略图 / 批量打标签</button>
+          <div id="tag-summary" class="tag-summary" aria-live="polite">导入 PDF 后可标记封面、插图、目录等</div>
+          <div class="tag-current-row"><label for="tag-current">当前页标签</label><select id="tag-current" disabled><option value="body">正文</option><option value="cover">封面</option><option value="illustration">插图</option><option value="color">彩页</option><option value="titlepage">扉页（保留图片）</option><option value="toc">目录</option><option value="colophon">版权页 / 奥付</option><option value="blank">空白页</option><option value="exclude">手动排除</option></select></div>
+          <small class="hint-text">只有正文页参与文字提取；封面、插图、彩页和扉页在 EPUB 中保留原图。</small>
+        </section>
+        <section class="group">
+          <h2 class="group-title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+            处理参数
+          </h2>
+          <div class="form-grid">
+            <label class="field">
+              最小字号（pt）
+              <input id="threshold" type="number" value="8" min="0" max="100" step="0.1">
+            </label>
+            <label class="field">
+              文字排列
+              <select id="direction">
+                <option value="auto">自动识别</option>
+                <option value="vertical">竖排</option>
+                <option value="horizontal">横排</option>
+              </select>
+            </label>
+            <label class="field">
+              上下双页
+              <select id="split">
+                <option value="auto">自动检测</option>
+                <option value="off">关闭</option>
+                <option value="force">强制拆分</option>
+              </select>
+            </label>
+            <label class="field">
+              封面页（0 = 无）
+              <input id="cover" type="number" value="0" min="0">
+            </label>
+            <label class="field full">
+              排除页（如 2-4, 20-22）
+              <input id="skip" placeholder="非正文、目录、奥付">
+            </label>
+            <label class="field full">
+              保留插画页（从正文排除并嵌入 EPUB）
+              <input id="images" placeholder="如 6, 12, 18">
+            </label>
+          </div>
+
+          <label class="check-row" title="仅过滤明确识别的每话前书/后书；不确定边界保留。关闭后重新处理即可恢复。">
+            <input id="filter-notes" type="checkbox" checked>
+            过滤前书 / 后书（每话作者附注）
+          </label>
+          <div class="action-bar">
+            <label class="check-row">
+              <input id="indent" type="checkbox" checked>
+              恢复缩进
+            </label>
+            <div class="action-btns">
+              <button id="cancel" disabled title="停止并释放内存">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg>
+                释放
+              </button>
+              <button class="primary" id="run" disabled>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                处理整卷
+              </button>
+            </div>
+          </div>
+
+          <div class="status-box">
+            <div id="status" role="status">正在预加载解析引擎…</div>
+            <progress id="progress" value="0" max="1"></progress>
+            <div id="metrics"></div>
+          </div>
+        </section>
+
+        <section class="group">
+          <h2 class="group-title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            导出设置
+          </h2>
+          <div class="form-grid">
+            <label class="field full">
+              书名
+              <input id="title" placeholder="自动读取文件名">
+            </label>
+            <label class="field full">
+              作者
+              <input id="author" placeholder="可选">
+            </label>
+          </div>
+
+          <div class="export-foot">
+            <label class="check-row">
+              <input id="vertical" type="checkbox" checked>
+              EPUB 竖排
+            </label>
+          </div>
+
+          <div class="export-grid">
+            <button data-format="txt" disabled>TXT 正文</button>
+            <button data-format="raw" disabled>原始物理列 TXT</button>
+            <button data-format="json" disabled>证据 JSON</button>
+            <button data-format="epub" class="primary" disabled>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+              导出 EPUB
+            </button>
+          </div>
+          <small class="hint-text">复杂版式或损坏文字需复核；修改处理参数后请重新处理。</small>
+        </section>
+      </aside>
+
+      <main class="panes">
+        <section class="pane">
+          <div class="pane-toolbar">
+            <div class="pane-title">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+              原页预览
+            </div>
+            <div class="toolbar-controls">
+              <div class="segmented">
+                <button id="prev" disabled title="上一页" aria-label="上一页">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+                </button>
+                <input id="page" type="number" min="1" value="1" aria-label="页码">
+                <button id="next" disabled title="下一页" aria-label="下一页">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+                </button>
+              </div>
+              <button id="preview" disabled>查看</button>
+              <button id="exclude" disabled title="将当前页加入或移出排除列表">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><line x1="5.6" y1="5.6" x2="18.4" y2="18.4"/></svg>
+                排除
+              </button>
+            </div>
+          </div>
+          <div class="preview-stage">
+            <img id="image" alt="原页预览">
+          </div>
+        </section>
+
+        <section class="pane">
+          <div class="pane-toolbar">
+            <div class="pane-title">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="14" y2="18"/></svg>
+              提取文字
+            </div>
+            <div class="toolbar-controls">
+              <button id="full" disabled aria-pressed="false">全文预览</button>
+              <button id="single" disabled aria-pressed="true">单页物理列</button>
+            </div>
+          </div>
+          <div class="reader-tools"><select id="chapter-nav" aria-label="章节跳转" disabled><option value="">章节跳转</option></select><button id="text-start" disabled>开头</button><button id="text-end" disabled>末尾</button><button id="review-undo" disabled>撤销复核</button><select id="quote-nav" aria-label="段落异常跳转" disabled><option value="">段落待复核</option></select><label class="check-row"><input id="review-only" type="checkbox" disabled>仅看待复核</label><span id="reader-info" role="status">处理整卷后显示全文</span></div>
+          <div id="review-evidence" hidden><div id="review-detail"></div><div class="review-actions"><button id="review-merge" disabled>合并上一段</button><button id="review-keep" disabled>保留分段</button></div></div>
+          <div class="text-stage">
+            <pre id="text" tabindex="0"></pre>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <footer class="statusbar">
+      <div class="statusbar-links">
+        <a href="https://github.com/Amster-Ilvil/NovlinaPDF" target="_blank" rel="noopener noreferrer">GitHub · NovlinaPDF</a>
+        <span>·</span>
+        <a href="vendor/LICENSE">AGPL-3.0 许可证</a>
+      </div>
+    </footer>
+  </div>
+
+  <dialog id="tag-dialog" aria-labelledby="tag-title">
+    <div class="tag-header"><h2 id="tag-title">页面分类与批量标签</h2><button id="tag-close">关闭</button></div>
+    <div class="tag-tools">
+      <label for="tag-filter">筛选</label><select id="tag-filter"><option value="all">全部页面</option><option value="nonbody">非正文</option><option value="body">正文</option></select>
+      <button id="tag-select-all">选中本屏</button><button id="tag-clear">清除选择</button>
+      <input id="tag-range" placeholder="如 1-3, 12" aria-label="批量页码范围">
+      <button id="tag-select-range">选中范围</button>
+      <select id="tag-kind" aria-label="批量标签"><option value="body">正文</option><option value="cover">封面</option><option value="illustration">插图</option><option value="color">彩页</option><option value="titlepage">扉页（保留图片）</option><option value="toc">目录</option><option value="colophon">版权页 / 奥付</option><option value="blank">空白页</option><option value="exclude">手动排除</option></select><button id="tag-apply" class="primary">应用标签</button>
+    </div>
+    <div id="tag-message" role="status"></div>
+    <div id="tag-grid"></div>
+    <div class="tag-footer"><span id="tag-count"></span><div class="toolbar-controls"><button id="tag-prev">上一组</button><button id="tag-next">下一组</button></div></div>
+  </dialog>
+  <script type="module" src="app-v050.js?ui=53"></script>
+</body>
+</html>

@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict';
+import {reviewFormattedBoundaries,annotateQuoteScopes,compact} from '../site/core.mjs';
+const texts=['「第一段。',...Array.from({length:18},(_,i)=>'続く段落'+i+'。'),'最後の段落」'];
+const mk=(texts,{grid=true,gap=false}={})=>{
+ const blocks=texts.map((text,i)=>({page:i===0?1:gap?3:2,part:'full',orientation:'vertical',text,leading:i?'　':'',box:[741.35-i*22.68,111.36,755.35-i*22.68,531.4],region:[0,0,842,595],damage:[]}));
+ const pages=[{page:1,webGrid:grid,blocks:[blocks[0]]},{page:gap?3:2,webGrid:grid,blocks:blocks.slice(1)}];
+ const formatted=blocks.map((b,i)=>({page:b.page,endPage:b.page,text:b.leading+b.text,leading:b.leading,source:[i],heading:false}));return {pages,formatted};
+};
+const d=mk(texts),after=reviewFormattedBoundaries(d.pages,d.formatted);
+assert.equal(after.length,texts.length);
+assert.deepEqual(after.map(x=>x.text),d.formatted.map(x=>x.text));
+assert.ok(after.every(b=>!b.quoteIssues));
+assert.equal(after[0].quoteFlow[0].role,'start');assert.equal(after.at(-1).quoteFlow[0].role,'end');
+assert.equal(after[0].quoteFlow[0].paragraphs,20);
+assert.equal(new Set(after.flatMap(b=>b.quoteFlow.map(q=>q.id))).size,1);
+assert.ok(after.every(b=>!b.boundaryReview));
+const gap=mk(['「開始','終わり」'],{gap:true});const gapResult=reviewFormattedBoundaries(gap.pages,gap.formatted);
+assert.ok(gapResult[0].quoteIssues);assert.ok(gapResult[1].quoteIssues);assert.ok(!gapResult[0].quoteFlow);
+const heading=mk(['「開始','第二章','終わり」']);heading.formatted[1].heading=true;
+const headingResult=annotateQuoteScopes(heading.pages,heading.formatted);
+assert.ok(headingResult[0].quoteIssues);assert.ok(headingResult[2].quoteIssues);
+const nested=mk(['「話す。','『引用』を続ける。','終わり」']);assert.ok(reviewFormattedBoundaries(nested.pages,nested.formatted).every(b=>!b.quoteIssues));
+const wrong=mk(['「開始','誤った閉じ』']);assert.ok(reviewFormattedBoundaries(wrong.pages,wrong.formatted).every(b=>b.quoteIssues));
+assert.equal(compact(after.map(b=>b.text).join('')),compact(texts.join('')));
+console.log('PASS: 20-paragraph quote flow; authored indentation; nested quotes; chapter and page-gap barriers; real mismatch and character order');

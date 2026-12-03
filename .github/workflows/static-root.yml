@@ -1,0 +1,38 @@
+name: Prepare main root static site
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: static-root
+  cancel-in-progress: false
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: node tests/outline.mjs
+      - run: npm run build
+      - name: Copy only current build assets to main root
+        run: |
+          set -eu
+          node --input-type=module -e 'import fs from "node:fs"; import path from "node:path"; const m=JSON.parse(fs.readFileSync("dist/SHA256.json")); for(const f of Object.keys(m)){fs.mkdirSync(path.dirname(f),{recursive:true});fs.copyFileSync("dist/"+f,f)} fs.copyFileSync("dist/SHA256.json","SHA256.json")'
+          node --input-type=module -e 'import fs from "node:fs"; import {createHash} from "node:crypto"; const m=JSON.parse(fs.readFileSync("SHA256.json")); const generated=JSON.parse(fs.readFileSync("dist/SHA256.json")); const keys=o=>Object.keys(o).sort(); if(JSON.stringify(keys(m))!==JSON.stringify(keys(generated)))throw Error("Manifest file set mismatch"); for(const [f,sha] of Object.entries(m)){if(generated[f]!==sha)throw Error("Manifest hash mismatch "+f); for(const p of [f,"dist/"+f])if(createHash("sha256").update(fs.readFileSync(p)).digest("hex")!==sha)throw Error("Mismatch "+p); console.log("Verified "+f)}'
+      - name: Browser test using root files
+        env:
+          NOVLINA_STATIC_ROOT: '.'
+        run: npm test
+      - name: Commit verified static assets
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          node --input-type=module -e 'import fs from "node:fs"; import {execFileSync} from "node:child_process"; const m=JSON.parse(fs.readFileSync("SHA256.json")); execFileSync("git",["add","--",...Object.keys(m),"SHA256.json"],{stdio:"inherit"})'
+          if git diff --cached --quiet; then echo 'Static assets already current'; exit 0; fi
+          git commit -m 'Publish verified prebuilt static files at main root'
+          git push origin HEAD:main

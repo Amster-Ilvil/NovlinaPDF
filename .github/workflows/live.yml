@@ -1,0 +1,38 @@
+name: Live Pages browser validation
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: node tests/outline.mjs
+      - run: npm run build
+      - name: Verify actual Pages response bytes and MIME
+        env:
+          SITE: https://amster-ilvil.github.io/NovlinaPDF/
+        run: |
+          set -eu
+          mkdir -p /tmp/novlina-live
+          for i in $(seq 1 30); do
+            if curl -fsSL --max-time 15 "${SITE}?revision=${GITHUB_SHA}" -o /tmp/novlina-live/index && cmp -s index.html /tmp/novlina-live/index; then break; fi
+            if [ "$i" = 30 ]; then echo 'Live root not current'; exit 1; fi
+            sleep 5
+          done
+          for f in index.html app-v050.js worker-v050.js core-v050.js epub-v050.js cff-repair.mjs type2-outline.mjs wasm-loader.mjs vendor/mupdf-embedded-1.js vendor/mupdf-embedded-2.js vendor/mupdf-embedded-3.js vendor/mupdf-embedded-4.js vendor/mupdf.js vendor/mupdf-wasm.js vendor/mupdf-wasm.wasm; do
+            echo "Checking $f"
+            curl -fsSL --retry 2 --max-time 45 -D /tmp/novlina-live/headers "${SITE}$f" -o /tmp/novlina-live/file
+            grep -i '^content-type:' /tmp/novlina-live/headers
+            cmp "$f" /tmp/novlina-live/file
+          done
+      - name: Test actual website in Chromium
+        env:
+          NOVLINA_LIVE_URL: https://amster-ilvil.github.io/NovlinaPDF/
+        run: npm test
