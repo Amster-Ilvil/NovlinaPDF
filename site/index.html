@@ -824,6 +824,143 @@
     .quote-review { cursor:pointer; }
     #quote-nav { max-width:100%; }
     .quote-flow { text-decoration:underline dotted; text-decoration-color:var(--border-hairline); text-underline-offset:3px; }
+
+    /* Studio: a calm document workspace with separate library and inspector. */
+    :root {
+      --bg-window:#f5f5f3;--bg-sidebar:#fff;--bg-surface:#fff;
+      --bg-canvas:#eaece8;--bg-control:#fff;--bg-control-hover:#f0f3ef;--bg-subtle:#f7f8f5;
+      --text-primary:#242823;--text-secondary:#606c64;--text-tertiary:#707a72;
+      --border-hairline:#e1e4de;--border-control:#dce1db;--border-strong:#a3b1a6;
+      --accent:#25664f;--accent-hover:#1e543f;--accent-soft:#e8f2eb;--focus-ring:#48977755;
+      --shadow-control:none;--shadow-page:0 3px 14px #273b2a20;
+    }
+    @media (prefers-color-scheme:dark) {
+      :root {--bg-window:#1c211e;--bg-sidebar:#222823;--bg-surface:#222823;--bg-canvas:#171d19;
+        --bg-control:#2c352e;--bg-control-hover:#37443b;--bg-subtle:#283129;
+        --text-primary:#edf1eb;--text-secondary:#b2c0b5;--text-tertiary:#98a89b;
+        --border-hairline:#39463b;--border-control:#425046;--border-strong:#728979;
+        --accent:#79c49c;--accent-hover:#a0dbb7;--accent-soft:#304b3b;--focus-ring:#79c49c55;
+        --shadow-page:0 3px 14px #0006}
+      button.primary,button.primary:not(:disabled):hover {color:#172a20}
+    }
+    .app {height:100dvh}
+    .topbar {height:58px;padding:0 16px;gap:14px}
+    .brand {gap:9px;flex:1;min-width:0}
+    .brand-icon {width:30px;height:30px;border-radius:8px;background:#25664f;color:#fff}
+    .brand-icon svg {width:19px;height:19px}
+    .brand h1 {font-size:18px;font-weight:750;letter-spacing:-.55px}
+    .brand-sep,.brand-sub {display:none}
+    .brand-version {font-size:10px;color:var(--text-secondary);white-space:nowrap}
+    .topbar-meta {gap:12px}
+    .badge {border:0;background:transparent;color:var(--accent);font-size:11px;padding:0}
+    .badge-dot {background:var(--accent)}
+    .studio-caption {color:var(--text-secondary);font-size:12px;text-align:center;white-space:nowrap}
+    .workspace {grid-template-columns:228px minmax(0,1fr) 248px;grid-template-areas:"library main inspector";overflow:hidden}
+    .sidebar {grid-area:library;background:var(--bg-surface);padding:12px;gap:0;min-width:0;min-height:0}
+    .inspector {grid-area:inspector;background:var(--bg-surface);border-left:1px solid var(--border-hairline);padding:12px;overflow:auto;min-width:0;min-height:0;display:flex;flex-direction:column}
+    .group {background:transparent;border:0;border-radius:0;padding:12px 0}
+    .group:first-child {padding-top:1px}
+    .group + .group {border-top:1px solid var(--border-hairline)}
+    .group-title {font-size:13px;font-weight:700;color:var(--text-primary);letter-spacing:0;text-transform:none;margin:0 0 10px}
+    .group-title svg {display:none}
+    .drop {padding:12px 8px;background:var(--bg-subtle);border-color:var(--border-strong);border-radius:8px;gap:9px}
+    .drop-head {flex-direction:column;gap:6px;font-size:12px}
+    .drop-head svg {width:24px;height:24px;stroke-width:1.4}
+    .drop small {font-size:11px;line-height:1.5;color:var(--text-secondary)}
+    .drop input[type="file"] {border:0;padding:2px 0;background:transparent;min-width:0}
+    .drop input[type="file"]::file-selector-button {background:var(--bg-control);border:1px solid var(--border-control);padding:6px 9px;color:var(--text-primary)}
+    button,input:not([type="checkbox"]):not([type="file"]),select {height:32px;min-height:32px;box-shadow:none;border-radius:6px}
+    button {font-size:12px;font-weight:550}
+    .form-grid {gap:9px 8px}
+    .field {font-size:11.5px;line-height:1.45;min-width:0;gap:5px}
+    .check-row {font-size:12px;line-height:1.45;align-items:flex-start;gap:7px}
+    .check-row input {flex:none;margin-top:2px}
+    .option-list {display:grid;gap:9px;margin-top:12px}
+    .hint-text,.tag-summary {color:var(--text-secondary);line-height:1.65}
+    #tag-open {white-space:normal;height:auto;min-height:34px;padding:6px 7px;line-height:1.4}
+    .tag-current-row {flex-wrap:wrap}
+    .tag-current-row label {font-size:11px;color:var(--text-secondary)}
+    #tag-current {min-width:94px}
+    .status-box {background:var(--bg-subtle);padding:10px;border:1px solid var(--border-hairline);margin:0;border-radius:8px}
+    #status {font-size:12px;font-weight:550;line-height:1.65}
+    progress {height:4px;margin:9px 0 0}
+    .metrics-details {margin-top:8px;border-top:1px solid var(--border-hairline);padding-top:7px}
+    .metrics-details:has(#metrics:empty) {display:none}
+    .metrics-details summary {cursor:pointer;font-size:11px;color:var(--text-secondary)}
+    #metrics {line-height:1.7;font-size:11px}
+    .export-grid {grid-template-columns:minmax(0,1fr);gap:6px}
+    .export-grid button {white-space:normal;min-height:32px;height:auto;padding:7px 5px}
+    .export-grid [data-format="epub"] {grid-row:1;height:34px}
+    .export-foot {border:0;padding:0;margin-top:10px}
+    .studio-main {grid-area:main;min-height:0;min-width:0;display:flex;flex-direction:column;background:var(--bg-window)}
+    .workspace-bar {flex:none;min-height:54px;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 14px;background:var(--bg-surface);border-bottom:1px solid var(--border-hairline)}
+    .workspace-bar strong {display:block;font-size:14px;font-weight:700}
+    .workspace-bar small {display:block;font-size:11px;color:var(--text-secondary)}
+    .workspace-bar .action-btns {flex:none}
+    #run {min-width:102px}
+    .panes {flex:1;padding:10px;gap:8px;grid-template-columns:repeat(2,minmax(0,1fr));background:var(--bg-window)}
+    .pane {border:1px solid var(--border-hairline);border-radius:8px;overflow:hidden;background:var(--bg-surface)}
+    .pane+.pane {border-left:1px solid var(--border-hairline)}
+    .pane-toolbar {height:auto;min-height:43px;flex-wrap:wrap;gap:7px;padding:8px 10px}
+    .pane-title {font-size:12px;font-weight:700}
+    .pane-title svg {color:var(--accent)}
+    .toolbar-controls {gap:5px;flex-wrap:wrap}
+    .pane-toolbar button,.segmented button,.segmented input {height:28px;min-height:28px;padding:0 7px}
+    #page {width:50px}
+    .reader-tools {padding:7px 9px;gap:5px}
+    .reader-tools button,.reader-tools select {min-height:28px;height:28px;padding:0 6px;font-size:11px}
+    #chapter-nav {width:min(165px,100%);flex:1 1 115px}
+    #quote-nav {width:min(220px,100%);flex:1 1 130px}
+    #reader-info {flex:1 1 100%;line-height:1.5}
+    .toolbar-controls button[aria-pressed="true"] {background:var(--accent-soft);color:var(--accent);border-color:var(--border-strong)}
+    .preview-stage {padding:10px;background:var(--bg-canvas);overflow:auto;align-items:flex-start;justify-content:flex-start}
+    .preview-stage img {margin:auto;flex:none;border-radius:2px}
+    .empty-preview {display:none;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:18px;text-align:center;margin:auto;color:var(--text-secondary);font-size:11px}
+    .empty-symbol {display:grid;place-items:center;width:48px;height:48px;border:1px dashed var(--border-strong);border-radius:10px;background:var(--bg-subtle);color:var(--accent)}
+    .empty-symbol svg {width:23px;height:23px}
+    .empty-preview strong {font-size:14px;color:var(--text-primary)}
+    .preview-stage:has(img:not([src])) .empty-preview {display:flex}
+    .preview-stage:has(img:not([src]))::after {content:none}
+    #text {padding:20px clamp(14px,2vw,25px);font:15px/1.85 var(--font-serif)}
+    #text:empty {display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:8px}
+    #text:empty::before {content:"";display:block;width:44px;height:48px;border:1px dashed var(--border-strong);border-radius:8px;background:var(--bg-subtle)}
+    #text:empty::after {content:"处理整卷后，在此阅读与复核正文";font:12px/1.6 var(--font-sans);color:var(--text-secondary)}
+    .statusbar {height:24px;padding:0 10px;font-size:10px;justify-content:center}
+    .statusbar-links {justify-content:center}
+    @media(max-width:1279px) {
+      .workspace {grid-template-columns:202px minmax(0,1fr) 220px}
+      .sidebar,.inspector {padding:10px}
+      .panes {padding:8px;gap:6px}
+    }
+    @media(max-width:1099px) {
+      html,body {height:auto}
+      .app {height:auto;min-height:100dvh;overflow:visible}
+      .workspace {grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"library inspector" "main main";overflow:visible}
+      .sidebar,.inspector {border:0;overflow:visible;padding:12px 16px}
+      .sidebar {border-right:1px solid var(--border-hairline)}
+      .studio-main {border-top:1px solid var(--border-hairline);min-height:660px}
+      .panes {min-height:580px}
+      .preview-stage,.text-stage {height:auto;flex:1;min-height:480px}
+      .export-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+      .export-grid [data-format="epub"] {grid-row:auto;grid-column:1/-1}
+    }
+    @media(max-width:760px) {
+      .topbar {height:52px;padding:0 10px;gap:7px}
+      .studio-caption {display:none}
+      .brand {gap:6px}
+      .brand h1 {font-size:16px}
+      .workspace {grid-template-columns:minmax(0,1fr);grid-template-areas:"library" "inspector" "main"}
+      .sidebar {border-right:0}
+      .inspector {border-top:1px solid var(--border-hairline)}
+      .sidebar,.inspector {padding:10px 12px}
+      .group {padding:10px 0}
+      .workspace-bar {padding:8px 10px;flex-wrap:wrap}
+      .workspace-bar small {display:none}
+      .panes {grid-template-columns:minmax(0,1fr);gap:8px;min-height:0}
+      .preview-stage,.text-stage {height:55vh;min-height:300px;flex:none}
+      .studio-main {min-height:0}
+      .statusbar {height:auto;min-height:24px;padding:4px 8px}
+    }
   </style>
 </head>
 <body>
@@ -837,16 +974,16 @@
           </svg>
         </span>
         <h1>NovlinaPDF</h1>
-        <span class="brand-sep" aria-hidden="true">/</span>
-        <span class="brand-sub">日文小说 · PDF 转 TXT / EPUB</span>
+        <span class="brand-version">v0.5</span>
       </div>
+      <div class="studio-caption">PDF 文字层工作区</div>
       <div class="topbar-meta">
-        <span class="badge"><span class="badge-dot" aria-hidden="true"></span>v0.5 · 本地运行</span>
+        <span class="badge"><span class="badge-dot" aria-hidden="true"></span>本地处理</span>
       </div>
     </header>
 
     <div class="workspace">
-      <aside class="sidebar">
+      <aside class="sidebar" aria-label="文件与页面">
         <section class="group">
           <h2 class="group-title">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
@@ -861,7 +998,13 @@
             <small>仅支持带文字层的 PDF，全程本地解析不上传</small>
           </div>
         </section>
-
+        <section class="group"><h2 class="group-title">处理状态</h2>
+          <div class="status-box">
+            <div id="status" role="status">正在预加载解析引擎…</div>
+            <progress id="progress" value="0" max="1"></progress>
+            <details class="metrics-details"><summary>处理统计</summary><div id="metrics"></div></details>
+          </div>
+        </section>
         <section class="group" aria-label="页面标签">
           <h2 class="group-title">页面标签 · 提取前分类</h2>
           <button id="tag-open" disabled>页面缩略图 / 批量打标签</button>
@@ -869,6 +1012,72 @@
           <div class="tag-current-row"><label for="tag-current">当前页标签</label><select id="tag-current" disabled><option value="body">正文</option><option value="cover">封面</option><option value="illustration">插图</option><option value="color">彩页</option><option value="titlepage">扉页（保留图片）</option><option value="toc">目录</option><option value="colophon">版权页 / 奥付</option><option value="blank">空白页</option><option value="exclude">手动排除</option></select></div>
           <small class="hint-text">只有正文页参与文字提取；封面、插图、彩页和扉页在 EPUB 中保留原图。</small>
         </section>
+      </aside>
+
+      <main class="studio-main">
+        <div class="workspace-bar"><div><strong>文档工作区</strong><small>原页与提取正文并排对照</small></div><div class="action-btns">
+              <button id="cancel" disabled title="停止并释放内存">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg>
+                释放
+              </button>
+              <button class="primary" id="run" disabled>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                处理整卷
+              </button>
+</div></div>
+        <div class="panes">
+        <section class="pane">
+          <div class="pane-toolbar">
+            <div class="pane-title">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+              原页预览
+            </div>
+            <div class="toolbar-controls">
+              <div class="segmented">
+                <button id="prev" disabled title="上一页" aria-label="上一页">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+                </button>
+                <input id="page" type="number" min="1" value="1" aria-label="页码">
+                <button id="next" disabled title="下一页" aria-label="下一页">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+                </button>
+              </div>
+              <button id="preview" disabled>查看</button>
+              <button id="exclude" disabled title="将当前页加入或移出排除列表">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><line x1="5.6" y1="5.6" x2="18.4" y2="18.4"/></svg>
+                排除
+              </button>
+            </div>
+          </div>
+          <div class="preview-stage">
+            <img id="image" alt="原页预览">
+            <div class="empty-preview" aria-hidden="true">
+              <span class="empty-symbol"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></span>
+              <strong>导入 PDF 开始处理</strong><span>拖入文件后自动预览第一页</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="pane">
+          <div class="pane-toolbar">
+            <div class="pane-title">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="14" y2="18"/></svg>
+              提取文字
+            </div>
+            <div class="toolbar-controls">
+              <button id="full" disabled aria-pressed="false">全文预览</button>
+              <button id="single" disabled aria-pressed="true">单页物理列</button>
+            </div>
+          </div>
+          <div class="reader-tools"><select id="chapter-nav" aria-label="章节跳转" disabled><option value="">章节跳转</option></select><button id="text-start" disabled>开头</button><button id="text-end" disabled>末尾</button><button id="review-undo" disabled>撤销复核</button><select id="quote-nav" aria-label="段落异常跳转" disabled><option value="">段落待复核</option></select><label class="check-row"><input id="review-only" type="checkbox" disabled>仅看待复核</label><span id="reader-info" role="status">处理整卷后显示全文</span></div>
+          <div id="review-evidence" hidden><div id="review-detail"></div><div class="review-actions"><button id="review-merge" disabled>合并上一段</button><button id="review-keep" disabled>保留分段</button></div></div>
+          <div class="text-stage">
+            <pre id="text" tabindex="0"></pre>
+          </div>
+        </section>
+        </div>
+      </main>
+      <aside class="inspector" aria-label="处理与导出设置">
         <section class="group">
           <h2 class="group-title">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
@@ -909,34 +1118,20 @@
             </label>
           </div>
 
+          <div class="option-list">
           <label class="check-row" title="仅过滤明确识别的每话前书/后书；不确定边界保留。关闭后重新处理即可恢复。">
             <input id="filter-notes" type="checkbox" checked>
             过滤前书 / 后书（每话作者附注）
           </label>
-          <div class="action-bar">
             <label class="check-row">
               <input id="indent" type="checkbox" checked>
               恢复缩进
             </label>
-            <div class="action-btns">
-              <button id="cancel" disabled title="停止并释放内存">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg>
-                释放
-              </button>
-              <button class="primary" id="run" disabled>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4 20 12 6 20 6 4"/></svg>
-                处理整卷
-              </button>
-            </div>
           </div>
 
-          <div class="status-box">
-            <div id="status" role="status">正在预加载解析引擎…</div>
-            <progress id="progress" value="0" max="1"></progress>
-            <div id="metrics"></div>
-          </div>
+
+
         </section>
-
         <section class="group">
           <h2 class="group-title">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
@@ -972,54 +1167,6 @@
           <small class="hint-text">复杂版式或损坏文字需复核；修改处理参数后请重新处理。</small>
         </section>
       </aside>
-
-      <main class="panes">
-        <section class="pane">
-          <div class="pane-toolbar">
-            <div class="pane-title">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
-              原页预览
-            </div>
-            <div class="toolbar-controls">
-              <div class="segmented">
-                <button id="prev" disabled title="上一页" aria-label="上一页">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
-                </button>
-                <input id="page" type="number" min="1" value="1" aria-label="页码">
-                <button id="next" disabled title="下一页" aria-label="下一页">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
-                </button>
-              </div>
-              <button id="preview" disabled>查看</button>
-              <button id="exclude" disabled title="将当前页加入或移出排除列表">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><line x1="5.6" y1="5.6" x2="18.4" y2="18.4"/></svg>
-                排除
-              </button>
-            </div>
-          </div>
-          <div class="preview-stage">
-            <img id="image" alt="原页预览">
-          </div>
-        </section>
-
-        <section class="pane">
-          <div class="pane-toolbar">
-            <div class="pane-title">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="14" y2="18"/></svg>
-              提取文字
-            </div>
-            <div class="toolbar-controls">
-              <button id="full" disabled aria-pressed="false">全文预览</button>
-              <button id="single" disabled aria-pressed="true">单页物理列</button>
-            </div>
-          </div>
-          <div class="reader-tools"><select id="chapter-nav" aria-label="章节跳转" disabled><option value="">章节跳转</option></select><button id="text-start" disabled>开头</button><button id="text-end" disabled>末尾</button><button id="review-undo" disabled>撤销复核</button><select id="quote-nav" aria-label="段落异常跳转" disabled><option value="">段落待复核</option></select><label class="check-row"><input id="review-only" type="checkbox" disabled>仅看待复核</label><span id="reader-info" role="status">处理整卷后显示全文</span></div>
-          <div id="review-evidence" hidden><div id="review-detail"></div><div class="review-actions"><button id="review-merge" disabled>合并上一段</button><button id="review-keep" disabled>保留分段</button></div></div>
-          <div class="text-stage">
-            <pre id="text" tabindex="0"></pre>
-          </div>
-        </section>
-      </main>
     </div>
 
     <footer class="statusbar">
@@ -1044,6 +1191,6 @@
     <div id="tag-grid"></div>
     <div class="tag-footer"><span id="tag-count"></span><div class="toolbar-controls"><button id="tag-prev">上一组</button><button id="tag-next">下一组</button></div></div>
   </dialog>
-  <script type="module" src="app-v050.js?ui=53"></script>
+  <script type="module" src="app-v050.js?ui=54"></script>
 </body>
 </html>
