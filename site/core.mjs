@@ -395,5 +395,81 @@ export function filterChapterNotes(pages,{enabled=true,webProfile=false}={}){
     for(let j=i;j<=end;j++)out[j]={...pages[j],skipped:true,noteFiltered:true,blocks:[]};
     i=end;
   }
+  const webMatter=filterWebPdfMatter(out);
+  return {pages:webMatter.pages,records:[...records,...webMatter.records]};
+}
+
+const normalizeWebMatter=s=>compact(s.normalize('NFKC')).toLowerCase();
+
+export function readWebCover(page){
+  if(page?.page!==1||page.blocks.length!==4)return null;
+  const [title,author,service,url]=page.blocks.map(b=>b.text.trim());
+  const serviceName=normalizeWebMatter(service);
+  const knownService=serviceName==='タテ書き小説ネットbyヒナプロジェクト'
+    ||serviceName==='pdf小説ネットbyウメ研究所';
+  if(!title||!author||!knownService||!/^https?:\/\/pdfnovels\.net\/?$/u.test(normalizeWebMatter(url)))return null;
+  return {title,author};
+}
+
+function filterWebPdfMatter(pages){
+  const out=pages.slice(),records=[];
+  const remove=(indexes,firstBlock,kind,reason)=>{
+    const removed=[];
+    for(const [offset,index] of indexes.entries()){
+      const page=out[index],start=offset===0?firstBlock:0;
+      const blocks=page.blocks.slice(start);
+      if(!blocks.length)continue;
+      removed.push(...blocks);
+      out[index]={...page,blocks:page.blocks.slice(0,start),skipped:start===0,webMatterFiltered:true};
+    }
+    if(removed.length)records.push({
+      kind,fromPage:pages[indexes[0]].page,toPage:pages[indexes.at(-1)].page,
+      blocks:removed.length,characters:[...compact(removed.map(b=>b.text).join(''))].length,reason,
+    });
+  };
+
+  const coverIndex=pages.findIndex(p=>readWebCover(p));
+  if(coverIndex>=0)remove([coverIndex],2,'web-front-matter','verified-pdfnovels-cover-credit');
+
+  // The notice starts on physical page 2. Require its metadata labels and
+  // a separate, recognized episode heading before dropping whole pages.
+  const noticeIndex=pages.findIndex(p=>p.page===2);
+  const noticePage=pages[noticeIndex];
+  if(noticePage&&!noticePage.skipped&&normalizeWebMatter(noticePage.blocks[0]?.text||'')==='注意事項'){
+    const wrapper=[];
+    for(let i=noticeIndex;i<pages.length&&pages[i].page<=6;i++){
+      const page=pages[i];
+      if(page.page!==pages[i-1]?.page+1&&i!==noticeIndex)break;
+      if(page.noteFiltered)break;
+      if(page.skipped||!page.blocks.length)break;
+      if(page.blocks[0].heading&&page.blocks[0].titleBold)break;
+      if(page.blocks.some(b=>b.heading)){wrapper.length=0;break}
+      wrapper.push(i);
+    }
+    const boundary=pages[noticeIndex+wrapper.length];
+    const noticeText=wrapper.map(i=>pages[i].blocks.map(b=>normalizeWebMatter(b.text)).join('')).join('');
+    const nextTitle=boundary?.blocks[0];
+    if(wrapper.length&&boundary?.page===pages[wrapper.at(-1)].page+1
+      &&(boundary.noteFiltered||(nextTitle?.heading&&nextTitle.titleBold))
+      &&noticeText.startsWith('注意事項このpdfファイルは')
+      &&/【小説タイトル】.+【nコード】n\d{4}[a-z]{1,2}【作者名】.+【あらすじ】/u.test(noticeText)){
+      remove(wrapper,0,'web-front-matter','verified-pdfnovels-notice');
+    }
+  }
+
+  // Match the publisher's explicit final page, including the source link
+  // and publication line. A link or a quoted phrase in prose is insufficient.
+  const last=pages.at(-1);
+  if(last&&!last.skipped){
+    const rows=last.blocks.map(b=>normalizeWebMatter(b.text));
+    const heading=rows[0]==='pdf小説ネット発足にあたって';
+    const introduction=rows[1]?.startsWith('pdf小説ネット(');
+    const source=rows.some((row,i)=>row==='この小説の詳細については以下のurlをご覧ください。'
+      &&/^https?:\/\/ncode\.syosetu\.com\/n\d{4}[a-z]{1,2}\/?$/u.test(rows[i+1]||''));
+    const publication=/^\d{4}年\d{1,2}月\d{1,2}日\d{1,2}時\d{2}分発行$/u.test(rows.at(-1)||'');
+    if(heading&&introduction&&source&&publication&&!last.blocks.slice(1).some(b=>b.heading)){
+      remove([pages.length-1],0,'web-publisher-matter','verified-pdfnovels-colophon');
+    }
+  }
   return {pages:out,records};
 }
