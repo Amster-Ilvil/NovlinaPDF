@@ -1,5 +1,5 @@
 // NovlinaPDF: geometry-first extraction. no OCR or language guessing.
-export const VERSION='0.5.0';
+export const VERSION='0.5.1-rc1';
 const med=a=>{let b=[...a].sort((x,y)=>x-y);return b.length?(b[Math.floor((b.length-1)/2)]+b[Math.floor(b.length/2)])/2:10};
 const min=(a,k)=>Math.min(...a.map(x=>x[k])),max=(a,k)=>Math.max(...a.map(x=>x[k]));
 export const compact=s=>s.replace(/\s/gu,'');
@@ -29,7 +29,7 @@ function footer(chars,w,h,profile=false,no=0){
 }
 export function splitY(chars,w,h,mode='auto'){if(mode==='off')return null;const fallback=mode==='force'?h/2:null;if(chars.length<80)return fallback;const intervals=chars.map(c=>[c.y0,c.y1]).sort((a,b)=>a[0]-b[0]),occupied=[];for(const [a,b] of intervals){const last=occupied.at(-1);if(last&&a<=last[1])last[1]=Math.max(last[1],b);else occupied.push([a,b])}const gaps=[],minGap=Math.max(6,med(chars.map(c=>c.size))*.72);for(let i=1;i<occupied.length;i++){const a=occupied[i-1][1],b=occupied[i][0],mid=(a+b)/2;if(b-a>=minGap&&mid/h>=.42&&mid/h<=.58)gaps.push({gap:b-a,mid})}gaps.sort((a,b)=>b.gap-a.gap||Math.abs(a.mid/h-.5)-Math.abs(b.mid/h-.5));if(!gaps.length)return fallback;const y=gaps[0].mid,t=chars.filter(c=>c.y<y),b=chars.filter(c=>c.y>=y),n=Math.max(40,Math.floor(chars.length*.18));if(Math.min(t.length,b.length)<n||Math.min(t.length,b.length)/Math.max(t.length,b.length)<.35)return fallback;const overlap=Math.max(0,Math.min(max(t,'x1'),max(b,'x1'))-Math.max(min(t,'x0'),min(b,'x0')));if(overlap/Math.max(1,Math.min(max(t,'x1')-min(t,'x0'),max(b,'x1')-min(b,'x0')))<.55||Math.min(max(t,'y1')-min(t,'y0'),max(b,'y1')-min(b,'y0'))<h*.18)return fallback;return y}
 export function tracks(chars,orientation){if(!chars.length)return [];const v=orientation==='vertical',axis=v?'x':'y',inline=v?'y':'x',tol=Math.max(.75,Math.min(med(chars.map(c=>c.size))*.42,4.4,5)),clusters=[];const sorted=[...chars].sort((a,b)=>(v?-1:1)*(a[axis]-b[axis])||a[inline]-b[inline]||a.order-b.order);for(const c of sorted){let best=null,dist=tol+1;for(const g of clusters){const d=Math.abs(g.center-c[axis]);if(d<=tol&&d<dist){best=g;dist=d}}if(!best)clusters.push({center:c[axis],chars:[c]});else{best.chars.push(c);const n=best.chars.length;best.center=(best.chars[Math.floor((n-1)/2)][axis]+best.chars[Math.floor(n/2)][axis])/2}}clusters.sort((a,b)=>(v?-1:1)*(a.center-b.center));return clusters.map(g=>g.chars.sort((a,b)=>v?(Math.round(a.y*100)-Math.round(b.y*100)||Number(native(b))-Number(native(a))||a.y-b.y||a.order-b.order):(a.x-b.x||a.order-b.order)))}
-export function extractPage(page,no,{threshold=8,direction='auto',split='auto',webProfile=false,webTail=false}={}){const d=collect(page,threshold,webProfile),header=legacyHeader(d,webProfile,no),[chars,removed,verifiedPageNumber,suspectPageNumber,suspectRows]=footer(d.chars,d.width,d.height,webProfile,no),y=splitY(chars,d.width,d.height,split),orientation=direction==='auto'?d.orientation:direction,regions=y===null?[[0,d.height,'full']]:[[0,y,'top'],[y,d.height,'bottom']],blocks=[];let dropped=0;for(const [a,b,part] of regions){const rr=chars.filter(c=>c.y>=a&&c.y<b),separate=orientation==='vertical'?suspectRows.filter(row=>row.every(c=>c.y>=a&&c.y<b)):[],separateIds=new Set(separate.flatMap(row=>row.map(c=>c.order)));for(const g of [...tracks(rr.filter(c=>!separateIds.has(c.order)),orientation),...separate]){const blockOrientation=separate.includes(g)?'horizontal':orientation;const text=g.map(c=>c.c).join('').trim(),mx=g.reduce((s,c)=>s+c.x,0)/g.length,my=g.reduce((s,c)=>s+c.y-a,0)/g.length;if(!webProfile&&y!==null&&g.every(c=>!native(c))&&/^[0-9]{1,4}$/.test(text)&&my>(b-a)*.88&&Math.abs(mx-d.width/2)<=d.width*.16&&!rr.some(c=>!g.includes(c)&&Math.abs(c.y-g[0].y)<=Math.max(.75,g[0].size*.25))){dropped+=g.length;continue}if(!text)continue;const avg=g.reduce((s,c)=>s+c.size,0)/g.length;blocks.push({page:no,part,orientation:blockOrientation,text,box:[min(g,'x'),min(g,'y'),max(g,'x')+avg,max(g,'y')+avg],region:[0,a,d.width,b],...(webProfile?{titleBold:g.every(c=>c.bold===true)}:{}),damage:g.flatMap((c,i)=>c.c.includes('\ufffd')?[{index:i,bbox:[c.x0,c.y0,c.x1,c.y1]}]:[])})}}const result={page:no,width:d.width,height:d.height,orientation,small:d.small,rubySmall:d.rubySmall,otherSmall:d.otherSmall,footer:removed+dropped,verifiedPageNumber,suspectPageNumber,header,split:y,blocks};if(webProfile&&direction==='auto'&&split==='auto'&&webDimensions(d)){if(webTail){const mixed=webMixed(chars,d,result);if(mixed)return mixed}if(orientation==='vertical'&&y===null)webSpaces(result,d);if(result.webGrid||result.blocks[0]?.heading)recoverOverflowTitle(page,result,d,threshold)}return result}
+export function extractPage(page,no,{threshold=8,direction='auto',split='auto',webProfile=false,webTail=false}={}){const d=collect(page,threshold,webProfile);if(webProfile&&direction==='auto'&&split==='auto'){restoreQuartzGrid(d);snapWebNarrowGlyphs(d)}const header=legacyHeader(d,webProfile,no),[chars,removed,verifiedPageNumber,suspectPageNumber,suspectRows]=footer(d.chars,d.width,d.height,webProfile,no),y=d.quartzGrid?null:splitY(chars,d.width,d.height,split),orientation=direction==='auto'?d.orientation:direction,regions=y===null?[[0,d.quartzGrid?Math.max(d.height+14,max(chars,'y')+.1):d.height,'full']]:[[0,y,'top'],[y,d.height,'bottom']],blocks=[];let dropped=0;for(const [a,b,part] of regions){const rr=chars.filter(c=>c.y>=a&&c.y<b),separate=orientation==='vertical'?suspectRows.filter(row=>row.every(c=>c.y>=a&&c.y<b)):[],separateIds=new Set(separate.flatMap(row=>row.map(c=>c.order)));for(const g of [...tracks(rr.filter(c=>!separateIds.has(c.order)),orientation),...separate]){const blockOrientation=separate.includes(g)?'horizontal':orientation;const text=g.map(c=>c.c).join('').trim(),mx=g.reduce((s,c)=>s+c.x,0)/g.length,my=g.reduce((s,c)=>s+c.y-a,0)/g.length;if(!webProfile&&y!==null&&g.every(c=>!native(c))&&/^[0-9]{1,4}$/.test(text)&&my>(b-a)*.88&&Math.abs(mx-d.width/2)<=d.width*.16&&!rr.some(c=>!g.includes(c)&&Math.abs(c.y-g[0].y)<=Math.max(.75,g[0].size*.25))){dropped+=g.length;continue}if(!text)continue;const avg=g.reduce((s,c)=>s+c.size,0)/g.length;blocks.push({page:no,part,orientation:blockOrientation,text,box:[min(g,'x'),min(g,'y'),max(g,'x')+avg,max(g,'y')+avg],region:[0,a,d.width,b],...(webProfile?{titleBold:g.every(c=>c.bold===true)}:{}),damage:g.flatMap((c,i)=>c.c.includes('\ufffd')?[{index:i,bbox:[c.x0,c.y0,c.x1,c.y1]}]:[])})}}const result={page:no,width:d.width,height:d.height,orientation,small:d.small,rubySmall:d.rubySmall,otherSmall:d.otherSmall,footer:removed+dropped,verifiedPageNumber,suspectPageNumber,header,split:y,blocks,...(d.quartzGrid?{quartzGrid:true}:{})};if(webProfile&&direction==='auto'&&split==='auto'&&webDimensions(d)){if(webTail){const mixed=webMixed(chars,d,result);if(mixed)return mixed}if(orientation==='vertical'&&y===null)webSpaces(result,d);if(result.webGrid||result.blocks[0]?.heading)recoverOverflowTitle(page,result,d,threshold)}return result}
 const structural=s=>/^(?:第[一二三四五六七八九十百千〇零0-9０-９]+[章話節巻回幕篇編]|序章|終章|プロローグ|エピローグ|あとがき|後書き|[×＊*◇◆・…―─\s]{2,})$/u.test(s);
 const strong=/[。．︒！？!?‼⁉…‥—―」』﹂﹄）)】》]$/u;
 const quotePairs=[['「','」'],['『','』'],['（','）'],['(',')'],['【','】'],['《','》']];
@@ -55,8 +55,70 @@ const webStructural=s=>structural(s)||/^[＋+]{2,}$/u.test(s.trim());
 const webTerminal=/[。！？!?」』）】…‥]$/u;
 const webUnclosed=s=>[['「','」'],['『','』'],['（','）'],['〈','〉'],['《','》']].some(([a,b])=>s.split(a).length>s.split(b).length);
 // The site uses a distinct title column, offset from the body grid.
-function webTitleGeometry(bs){const b=bs[0];if(!b||!b.titleBold||b.text.trim()==='注意事項'||/^[\s◆◇＊*＋+…‥―—─・×]+$/u.test(b.text))return false;const pitch=22.68,right=741.35;return Math.abs(b.box[0]-right)<=pitch*.35&&(bs.length===1||b.box[0]-bs[1].box[0]>=pitch*2.5)}
-function webSpaces(p,d){if(!p.blocks.length)return;const sz=med(d.chars.filter(c=>c.w===1).map(c=>c.size));if(Math.abs(sz-14)>.2)return;const onGrid=b=>Math.abs((741.35-b.box[0])/22.68-Math.round((741.35-b.box[0])/22.68))<.05; const titleGeometry=webTitleGeometry(p.blocks),grid=p.blocks.every((b,i)=>onGrid(b)||(i===0&&titleGeometry));if(!grid&&!titleGeometry)return;if(grid)p.webGrid=true;for(const [i,b] of p.blocks.entries()){if(!grid&&i!==0)continue;const matches=d.spaces.filter(c=>c.w===1&&Math.abs(c.size-14)<.2&&Math.abs(c.x-b.box[0])<.8);const lead=matches.filter(c=>c.y<b.box[1]-.5&&b.box[1]-c.y<=15);const inner=matches.filter(c=>c.y>b.box[1]+.5&&c.y<b.box[3]-1);let txt=b.text;for(const c of inner.sort((a,b)=>b.y-a.y)){let pos=Math.round((c.y-b.box[1])/c.size)-inner.filter(x=>x.y<c.y).length;if(pos>0&&pos<txt.length)txt=txt.slice(0,pos)+c.c+txt.slice(pos)}b.text=txt;b.leading=lead.map(c=>c.c).join('');b.heading=i===0&&titleGeometry}}
+// A signed pdfnovels cover plus the original 14 pt / 22.68 pt grid is
+// required. Quartz re-emits the vertical glyphs as horizontal singletons,
+// shifted exactly 14 pt upward; the footer is still a horizontal 12 pt row.
+// Do not promote a general horizontal document or simulate bold text.
+function restoreQuartzGrid(d){
+  if(!webDimensions(d))return false;
+  const body=d.chars.filter(c=>Math.abs(c.size-14)<.2), horizontal=body.filter(c=>!native(c));
+  if(body.length<4||horizontal.length/body.length<.97)return false;
+  const onGrid=c=>Math.abs((741.35-c.x)/22.68-Math.round((741.35-c.x)/22.68))<.04&&Math.abs((c.y-97.36)/14-Math.round((c.y-97.36)/14))<.08;
+  const grid=horizontal.filter(onGrid);if(grid.length/body.length<.97)return false;
+  const columns=new Map();for(const c of grid){const k=Math.round((741.35-c.x)/22.68);if(!columns.has(k))columns.set(k,new Set());columns.get(k).add(Math.round((c.y-97.36)/14))}
+  if(![...columns.values()].some(c=>c.size>=4))return false;
+  const promote=c=>{c.w=1;c.dir=[0,1];c.y+=14;if(c.y0!==undefined){c.y0+=14;c.y1+=14}};
+  for(const c of horizontal)if(onGrid(c))promote(c);
+  for(const c of d.spaces||[])if(!native(c)&&Math.abs(c.size-14)<.2&&Math.abs(c.x-(741.35-Math.round((741.35-c.x)/22.68)*22.68))<=5.3&&Math.abs((c.y-97.36)/14-Math.round((c.y-97.36)/14))<.08)promote(c);
+  d.quartzGrid=true;d.orientation='vertical';return true;
+}
+// Proportional ASCII punctuation can be emitted with a 5.5 pt x-offset.
+// Snap only when the original grid has both adjacent physical glyphs and
+// the punctuation's slot is empty. Never move ordinary Japanese glyphs.
+function snapWebNarrowGlyphs(d){
+  if(!webDimensions(d))return;
+  const body=d.chars.filter(c=>c.w===1&&Math.abs(c.size-14)<.2);
+  const slot=c=>[Math.round((741.35-c.x)/22.68),Math.round((c.y-111.36)/14)];
+  const key=(k,j)=>k+':'+j, cells=new Set();
+  for(const c of body){const [k,j]=slot(c);if(Math.abs(c.x-(741.35-22.68*k))<.8&&Math.abs(c.y-(111.36+14*j))<.2)cells.add(key(k,j))}
+  for(const c of body){
+    if(!/^[!"'(),.:;?]$/u.test(c.raw))continue;
+    const [k,j]=slot(c),x=741.35-22.68*k,dx=c.x-x;
+    if(Math.abs(dx)<=.8||Math.abs(dx)>6.5||Math.abs(c.y-(111.36+14*j))>.2||cells.has(key(k,j))||!cells.has(key(k,j-1))||!cells.has(key(k,j+1)))continue;
+    c.x=x;cells.add(key(k,j));
+  }
+}
+function webTitleGeometry(bs,d){
+  const b=bs[0];if(!b||b.text.trim()==='注意事項'||/^[\s◆◇＊*＋+…‥―—─・×]+$/u.test(b.text))return false;
+  const pitch=22.68,right=741.35;
+  // The Quartz title starts at 111.33 before correction / 125.33 after.
+  // Indented prose starts at 111.36 / 125.36. A broad tolerance produces
+  // known false positives; accept the narrow proven title signature only.
+  const evidence=b.titleBold===true||(d.quartzGrid&&Math.abs(b.box[1]-125.33)<.012&&Math.abs(b.box[2]-b.box[0]-14)<.4);
+  return evidence&&Math.abs(b.box[0]-right)<=pitch*.35&&(bs.length===1||b.box[0]-bs[1].box[0]>=pitch*2.5);
+}
+function webSpaces(p,d){
+  if(!p.blocks.length)return;const sz=med(d.chars.filter(c=>c.w===1).map(c=>c.size));if(Math.abs(sz-14)>.2)return;
+  const onGrid=b=>Math.abs((741.35-b.box[0])/22.68-Math.round((741.35-b.box[0])/22.68))<.05;
+  const titleGeometry=webTitleGeometry(p.blocks,d),grid=p.blocks.every((b,i)=>onGrid(b)||(i===0&&titleGeometry));if(!grid&&!titleGeometry)return;if(grid)p.webGrid=true;
+  for(const [i,b] of p.blocks.entries()){
+    if(!grid&&i!==0)continue;
+    const glyphs=d.chars.filter(c=>c.w===1&&Math.abs(c.size-14)<.2&&Math.abs(c.x-b.box[0])<.8&&c.y>=b.box[1]-.5&&c.y<=b.box[3]-13.5).sort((a,b)=>a.y-b.y||a.order-b.order);
+    const exact=glyphs.map(c=>c.c).join('')===b.text;
+    const matches=(d.spaces||[]).filter(c=>c.w===1&&Math.abs(c.size-14)<.2&&Math.abs(c.x-b.box[0])<(exact?5.3:.8));
+    const lead=matches.filter(c=>c.y<b.box[1]-.5&&b.box[1]-c.y<=15).sort((a,b)=>a.y-b.y);
+    const inner=matches.filter(c=>c.y>b.box[1]+.5&&c.y<b.box[3]-1).sort((a,b)=>a.y-b.y);
+    if(exact){
+      const last=glyphs.at(-1)?.y??0, slots=new Map();
+      for(const c of inner){if(c.y>=last-.5||glyphs.some(g=>Math.abs(g.y-c.y)<.5))continue;const pos=glyphs.filter(g=>g.y<c.y-.5).length;if(pos>0&&pos<glyphs.length)slots.set(pos,(slots.get(pos)||'')+c.c)}
+      b.text=glyphs.map((g,j)=>(slots.get(j)||'')+g.c).join('');
+    }else{
+      let txt=b.text;for(const c of [...inner].reverse()){let pos=Math.round((c.y-b.box[1])/c.size)-inner.filter(x=>x.y<c.y).length;if(pos>0&&pos<txt.length)txt=txt.slice(0,pos)+c.c+txt.slice(pos)}b.text=txt;
+    }
+    b.leading=lead.map(c=>c.c).join('');b.heading=i===0&&titleGeometry;
+    if(b.heading&&d.quartzGrid&&!b.titleBold)b.headingEvidence='quartz-title-grid';
+  }
+}
 // Generated PDFs can paint long bold titles beyond the paper edge. Recover only the
 // proven same-column suffix, never indiscriminately extract off-page text.
 function recoverOverflowTitle(page,result,d,threshold){
@@ -69,10 +131,10 @@ function recoverOverflowTitle(page,result,d,threshold){
     for(let i=1;i<chars.length;i++)if(chars[i].y-chars[i-1].y<glyph*.45||chars[i].y-chars[i-1].y>glyph*3.1)return;
     const candidate={...h,text:chars.map(c=>c.c).join(''),box:[h.box[0],chars[0].y,h.box[2],chars.at(-1).y+glyph]};
     const single={blocks:[candidate]};webSpaces(single,u);
-    if(!single.webGrid||!candidate.text.startsWith(h.text)||candidate.text.length<=h.text.length||candidate.text.length-h.text.length>160)return;
+    const visible=compact(h.text),full=compact(candidate.text);if(!single.webGrid||!full.startsWith(visible)||full.length<=visible.length||full.length-visible.length>160)return;
     const a=scanJapaneseQuotes(h.text),b=scanJapaneseQuotes(candidate.text);
     if(b.issues.length||b.stack.length||(a.issues.length>0)||candidate.text.includes('\ufffd'))return;
-    h.overflowTitle={addedChars:[...compact(candidate.text.slice(h.text.length))].length,originalLength:h.text.length,source:'same-bold-column-clip-no'};
+    h.overflowTitle={addedChars:[...full.slice(visible.length)].length,originalLength:h.text.length,source:'same-bold-column-clip-no'};
     h.text=candidate.text;h.box=candidate.box;
   }catch{/* keep the visible title if exact source evidence is unavailable */}
 }
