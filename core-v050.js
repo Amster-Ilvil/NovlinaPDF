@@ -333,7 +333,8 @@ export function filterChapterNotes(pages,{enabled=true,webProfile=false}={}){
   const records=[];
   if(!enabled||!webProfile)return {pages,records};
   const normalize=s=>compact(String(s||'').normalize('NFKC'));
-  const note=b=>{if(!b?.heading||!b.titleBold)return null;const m=normalize(b.text).match(/^(.*)\((前書き?|後書き?|まえがき|あとがき)\)$/u);return m?{base:m[1],kind:/^(?:前書|まえ)/u.test(m[2])?'preface':'afterword'}:null};
+  const provenHeading=b=>b?.heading&&(b.titleBold||b.headingEvidence==='quartz-title-grid');
+  const note=b=>{if(!provenHeading(b))return null;const m=normalize(b.text).match(/^(.*)\((前書き?|後書き?|まえがき|あとがき)\)$/u);return m?{base:m[1],kind:/^(?:前書|まえ)/u.test(m[2])?'preface':'afterword'}:null};
   const continuous=(a,b)=>{const x=a.blocks.at(-1),y=b.blocks[0];return !a.skipped&&!b.skipped&&b.page===a.page+1&&a.webGrid&&b.webGrid&&x&&y&&!y.heading&&x.orientation==='vertical'&&y.orientation==='vertical'&&Math.abs(x.box[0]-83.71)<1&&x.box[3]>=517&&Math.abs(y.box[0]-741.35)<1&&Math.abs(y.box[1]-111.36)<1};
   // Two-column title wrapping is not a regular grid heading. Accept it for
   // preface removal only when the next physical page repeats the complete
@@ -348,7 +349,7 @@ export function filterChapterNotes(pages,{enabled=true,webProfile=false}={}){
   // Wrapped afterwords need both the preceding live episode's exact title
   // and the following independent chapter start. Never delete across an
   // intervening heading, skipped page, gap, or unproven continuation.
-  const provedTitle=p=>p&&!p.skipped?(wrappedTitle(p)||(p.blocks[0]?.heading&&p.blocks[0].titleBold?normalize(p.blocks[0].text):null)):null;
+  const provedTitle=p=>p&&!p.skipped?(wrappedTitle(p)||(provenHeading(p.blocks[0])?normalize(p.blocks[0].text):null)):null;
   const previousTitle=(i,base)=>{
     let empty=0;
     for(let j=i-1;j>=0&&pages[i].page-pages[j].page<=12;j--){
@@ -358,6 +359,18 @@ export function filterChapterNotes(pages,{enabled=true,webProfile=false}={}){
       if(!p.blocks.length){if(++empty>1||!webDimensions(p)||p.small!==0||p.verifiedPageNumber!==String(p.page-1)||p.header)return false;continue}
       const title=provedTitle(p);if(title)return title===base&&!noteTitle(title);
       if(p.blocks.some(b=>b.heading||b.titleBold))return false;
+    }
+    return false;
+  };
+  const verifiedGridContinuation=(a,b)=>!a.skipped&&!b.skipped&&b.page===a.page+1&&a.webGrid&&b.webGrid&&
+    a.verifiedPageNumber===String(a.page-1)&&b.verifiedPageNumber===String(b.page-1)&&
+    b.blocks.length>0&&b.blocks.every(x=>!x.heading&&!x.titleBold&&x.orientation==='vertical');
+  const previousEpisode=(i,base)=>{
+    for(let j=i-1;j>=0&&pages[i].page-pages[j].page<=250;j--){
+      const p=pages[j];if(p.skipped||pages[j+1].page!==p.page+1)return false;
+      if(!p.blocks.length){if(p.verifiedPageNumber!==String(p.page-1)||p.small!==0)return false;continue}
+      const title=provedTitle(p);if(title)return title===base&&!noteTitle(title);
+      if(!p.webGrid||p.blocks.some(b=>b.heading||b.titleBold))return false;
     }
     return false;
   };
@@ -378,15 +391,16 @@ export function filterChapterNotes(pages,{enabled=true,webProfile=false}={}){
     }
     if(p.skipped||!info||p.blocks.slice(1).some(x=>x.heading))continue;
     let end=i,boundary=null;
+    const canSpanParagraphs=info.kind==='preface'||previousEpisode(i,info.base);
     // A matching named preface or a subsequent independently recognized title
     // bounds a note. Intermediate pages must be physical continuations.
     for(let j=i+1;j<pages.length&&pages[j].page-p.page<=12;j++){
       const q=pages[j],first=q.blocks[0];if(q.skipped||q.page!==pages[j-1].page+1||!first)break;
       if(first.heading){const next=note(first);if(info.kind==='preface'&&info.base?(!next&&normalize(first.text)===info.base):true)boundary=j;break}
-      if(!continuous(pages[j-1],q))break;
+      if(!continuous(pages[j-1],q)&&!(canSpanParagraphs&&verifiedGridContinuation(pages[j-1],q)))break;
     }
     if(boundary!==null)end=boundary-1;
-    const uncertainTail=boundary===null&&i+1<pages.length&&continuous(p,pages[i+1]);
+    const uncertainTail=boundary===null&&i+1<pages.length&&(continuous(p,pages[i+1])||(canSpanParagraphs&&verifiedGridContinuation(p,pages[i+1])));
     // If a continuation is plausible but its end is unproven, retain the
     // entire note rather than produce a truncated note or swallow an episode.
     if(uncertainTail){records.push({kind:info.kind,title:b.text,fromPage:p.page,toPage:p.page,blocks:0,characters:0,retained:true,reason:'unproven-note-end'});continue}
@@ -442,7 +456,7 @@ function filterWebPdfMatter(pages){
       if(page.page!==pages[i-1]?.page+1&&i!==noticeIndex)break;
       if(page.noteFiltered)break;
       if(page.skipped||!page.blocks.length)break;
-      if(page.blocks[0].heading&&page.blocks[0].titleBold)break;
+      if(page.blocks[0].heading&&(page.blocks[0].titleBold||page.blocks[0].headingEvidence==='quartz-title-grid'))break;
       if(page.blocks.some(b=>b.heading)){wrapper.length=0;break}
       wrapper.push(i);
     }
@@ -450,7 +464,7 @@ function filterWebPdfMatter(pages){
     const noticeText=wrapper.map(i=>pages[i].blocks.map(b=>normalizeWebMatter(b.text)).join('')).join('');
     const nextTitle=boundary?.blocks[0];
     if(wrapper.length&&boundary?.page===pages[wrapper.at(-1)].page+1
-      &&(boundary.noteFiltered||(nextTitle?.heading&&nextTitle.titleBold))
+      &&(boundary.noteFiltered||(nextTitle?.heading&&(nextTitle.titleBold||nextTitle.headingEvidence==='quartz-title-grid')))
       &&noticeText.startsWith('注意事項このpdfファイルは')
       &&/【小説タイトル】.+【nコード】n\d{4}[a-z]{1,2}【作者名】.+【あらすじ】/u.test(noticeText)){
       remove(wrapper,0,'web-front-matter','verified-pdfnovels-notice');
@@ -472,4 +486,28 @@ function filterWebPdfMatter(pages){
     }
   }
   return {pages:out,records};
+}
+
+// A compiled range can repeat the individually published episodes. Report
+// only ranges whose numbered episodes all recur verbatim and in order.
+// Do not delete the bundle: it may contain an exclusive prologue or notes.
+export function findRepeatedBundles(blocks){
+  const sections=[];let s=null;
+  for(const b of blocks){if(b.heading){s={title:b.text,page:b.page,parts:[]};sections.push(s)}else if(s)s.parts.push(b.text)}
+  for(const s of sections)s.body=compact(s.parts.join(''));
+  const normalize=s=>compact(s.normalize('NFKC'));
+  const hits=[];
+  for(let i=0;i<sections.length;i++){
+    const s=sections[i],m=normalize(s.title).match(/^第\d+章第(\d+)話[〜~～―—–-]第(\d+)話(?:\(.*\))?$/u);
+    if(!m)continue;const first=+m[1],last=+m[2];
+    if(last<=first||last-first>99)continue;
+    for(let j=i+1;j+last-first<sections.length;j++){
+      const candidates=sections.slice(j,j+last-first+1);
+      if(!candidates.every((q,k)=>normalize(q.title).match(/^第(\d+)話/u)?.[1]===String(first+k)&&q.body.length>=64))continue;
+      let pos=0;
+      if(!candidates.every(q=>{const offset=s.body.indexOf(q.body,pos);if(offset<0)return false;pos=offset+q.body.length;return true}))continue;
+      hits.push({title:s.title,fromPage:s.page,toPage:sections[i+1].page-1,episodes:candidates.length,individualFromPage:candidates[0].page});break;
+    }
+  }
+  return hits;
 }

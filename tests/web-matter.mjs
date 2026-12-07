@@ -32,3 +32,34 @@ assert.equal(filterChapterNotes([cover,notice,noticeEnd,note,story],settings).pa
 const quotedHeading={...colophon,blocks:[...colophon.blocks.slice(0,4),...blocks('そして物語は続いた。')]};
 assert.equal(filterChapterNotes([cover,notice,noticeEnd,note,story,afterword,quotedHeading],settings).pages.at(-1),quotedHeading);
 console.log('PASS: PDFNovels wrappers and author notes, cover author, safe fallbacks, story URL retained');
+
+// A note may continue onto a new page at a new paragraph, not a full
+// previous column. Only the signed grid and page sequence plus a matching
+// episode boundary justify removing that entire continuation.
+const grid=(page,blocks)=>({page,blocks,webGrid:true,verifiedPageNumber:String(page-1),small:0});
+const vertical=(text,x=718.67)=>({text,titleBold:false,heading:false,orientation:'vertical',box:[x,125.36,x+14,405.36]});
+const title=text=>({...vertical(text,741.35),heading:true,titleBold:true});
+const multi=[grid(3,[title('第一話'),vertical('物語。')]),
+  grid(4,[title('第一話（後書き）'),vertical('作者コメント。')]),
+  grid(5,[vertical('別の段落から始まるコメント。')]),
+  grid(6,[title('第二話（前書き）'),vertical('次話コメント。')]),
+  grid(7,[vertical('コメント続き。')]),
+  grid(8,[title('第二話'),vertical('物語。')])];
+const mr=filterChapterNotes(multi,settings);
+assert.deepEqual(mr.pages.filter(p=>p.noteFiltered).map(p=>p.page),[4,5,6,7]);
+assert.deepEqual(mr.records.filter(r=>r.kind==='afterword'||r.kind==='preface').map(r=>[r.fromPage,r.toPage]),[[4,5],[6,7]]);
+// Unproven page number or independent title: do not discard ambiguous prose.
+const wrongNumber=multi.map(p=>p.page===5?{...p,verifiedPageNumber:'999'}:p);
+assert.equal(filterChapterNotes(wrongNumber,settings).pages[2],wrongNumber[2]);
+const wrongTitle=multi.map(p=>p.page===8?{...p,blocks:[title('第三話'),vertical('物語。')]}:p);
+assert.equal(filterChapterNotes(wrongTitle,settings).pages[4],wrongTitle[4]);
+const quartz=multi.map(p=>({...p,blocks:p.blocks.map(b=>b.heading?{...b,titleBold:false,headingEvidence:'quartz-title-grid'}:b)}));
+assert.deepEqual(filterChapterNotes(quartz,settings).pages.filter(p=>p.noteFiltered).map(p=>p.page),[4,5,6,7]);
+console.log('PASS: multi-page notes with paragraph breaks, signed page sequence, Quartz title evidence, safe fallback');
+const {findRepeatedBundles}=await import('../site/core.mjs');
+const q=(text,page,heading=false)=>({text,page,heading});
+const body1='一'.repeat(80),body2='二'.repeat(80);
+const bundles=[q('第１章第１話〜第２話（削除予定）',1,true),q('独自序章'+body1+'第二話'+body2,1),q('第１話　試験',10,true),q(body1,10),q('第２話　試験',11,true),q(body2,11)];
+assert.deepEqual(findRepeatedBundles(bundles),[{title:bundles[0].text,fromPage:1,toPage:9,episodes:2,individualFromPage:10}]);
+assert.deepEqual(findRepeatedBundles(bundles.map((b,i)=>i===5?{...b,text:'差異'+body2}:b)),[]);
+console.log('PASS: verifiable repeated compilation warning, distinct text never marked');
