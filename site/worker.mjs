@@ -38,18 +38,22 @@ function emptyExtractionReason(page, extracted){
 function isPureIllustration(n){
   const p=doc.loadPage(n-1);try{const st=p.toStructuredText('preserve-whitespace');try{return !compact(st.asText())}finally{st.destroy()}}catch{return false}finally{p.destroy()}
 }
-const pageImage=(n,scale=2)=>{const p=doc.loadPage(n-1);try{const b=p.getBounds(),s=Math.min(scale,2200/Math.max(b[2]-b[0],b[3]-b[1]));const pix=p.toPixmap([s,0,0,s,0,0],mupdf.ColorSpace.DeviceRGB,false);try{return new Uint8Array(pix.asJPEG(90))}finally{pix.destroy()}}finally{p.destroy()}};
+const pageImage=(n,scale=2,cap=2200)=>{const p=doc.loadPage(n-1);try{const b=p.getBounds(),s=Math.min(scale,cap/Math.max(b[2]-b[0],b[3]-b[1]));const pix=p.toPixmap([s,0,0,s,0,0],mupdf.ColorSpace.DeviceRGB,false);try{return new Uint8Array(pix.asJPEG(90))}finally{pix.destroy()}}finally{p.destroy()}};
 self.onmessage=async({data:m})=>{if(busy)return;busy=true;try{if(m.type==='open'){processedKey=null;bookCover=null;doc?.destroy();doc=null;result=null;settings=null;cffRepair=null;reviewHistory=[];cacheKey=null;pageCache.clear();post('open-stage',{message:'正在解析 PDF 文件结构…'});doc=mupdf.Document.openDocument(new Uint8Array(m.bytes),'application/pdf');if(doc.needsPassword())throw Error('加密 PDF 暂不支持，请先使用合法解密后的 PDF');post('open-stage',{message:'正在检查 PDF 字体映射…'});cffRepair=await repairCffUnicode(doc,p=>post('open-stage',{message:p.stage==='scan'?'正在检查 PDF 对象与字体 '+p.done+' / '+p.total:p.stage==='evidence'?'正在核对字体映射证据…':'正在应用已验证字体映射…'}));post('open-stage',{message:'正在识别 PDF 排版与页数…'});webProfile=false;if(doc.countPages()){const first=doc.loadPage(0);try{webProfile=identifyWeb(first);if(webProfile)bookCover=readWebCover(extractPage(first,1,{webProfile}))}finally{first.destroy()}}post('opened',{total:doc.countPages(),version:VERSION,webProfile,cffRepair,bookAuthor:bookCover?.author||'',bookTitle:bookCover?.title||'',bookCover:!!bookCover})}else{if(!doc)throw Error('请先载入 PDF');if(m.type==='thumbnails'){
 const pages=m.pages;if(!Array.isArray(pages)||pages.length>12||pages.some(n=>!Number.isInteger(n)||n<1||n>doc.countPages()))throw Error('缩略图页码无效');
 const items=[],transfer=[];
 for(const n of [...new Set(pages)]){
   try{
-    const bytes=pageImage(n,.32);let hint='';
+    const bytes=pageImage(n,.32,256);let hint='';
     try{const p=doc.loadPage(n-1);try{const st=p.toStructuredText();try{const chars=[...st.asText().replace(/\s/gu,'')].length;if(chars<=30)hint=chars===0?'无文字层 · 建议复核':'少量文字 · 建议复核'}finally{st.destroy()}}finally{p.destroy()}}catch{}
     items.push({page:n,bytes,hint});transfer.push(bytes.buffer);
   }catch{items.push({page:n,hint:'缩略图生成失败'})}
 }
-postMessage({type:'thumbnails',items},transfer)
+postMessage({type:'thumbnails',requestId:m.requestId,items},transfer)
+}else if(m.type==='tag-zoom'){
+const n=Number(m.page);let bytes=null;
+try{if(Number.isInteger(n)&&n>=1&&n<=doc.countPages())bytes=pageImage(n,2.5)}catch{/* report in viewer, not as a fatal extraction error */}
+postMessage({type:'tag-zoom',page:n,requestId:m.requestId,bytes},bytes?[bytes.buffer]:[])
 }else if(m.type==='preview'){const n=Number(m.page);if(!Number.isInteger(n)||n<1||n>doc.countPages())throw Error('页码超出范围');const bytes=pageImage(n,1.6),p=result?.pages.find(p=>p.page===n);postMessage({type:'preview',page:n,bytes,text:p?.blocks.map(b=>b.text).join('\n')??'',skipped:p?.skipped??false,autoFiltered:!!(p?.skipped&&(p.noteFiltered||p.webMatterFiltered))},[bytes.buffer])}else if(m.type==='review'){if(!result)throw Error('请先处理整卷');if(m.decision==='undo'){if(!reviewHistory.length)throw Error('没有可撤销的操作');const previous=reviewHistory.pop();result.formatted=previous.formatted;publishResult(true,previous.index); }else{const index=Number(m.index),before=result.formatted;const next=applyBoundaryReview(result.pages,before,index,m.decision,{indent:settings.indent});reviewHistory.push({formatted:before,index});if(reviewHistory.length>10)reviewHistory.shift();result.formatted=next;publishResult(true,m.decision==='merge'?index-1:index)}}else if(m.type==='resume-review'){
   if(!result||!result.summary.manualDecisions)throw Error('当前没有可恢复的人工复核结果');
   publishResult(false,null,true);

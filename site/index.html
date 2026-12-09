@@ -1015,6 +1015,35 @@
       .preview-stage:has(img:not([src])),.text-stage:has(#text:empty) {height:auto;min-height:85px;flex:none}
     }
     @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important}}
+    /* Page manager: bounded groups; the physical-page total lives in the existing bar. */
+    #ui-language {width:auto;max-width:96px;height:29px;min-height:29px;padding:1px 3px;font-size:12px}
+    .topbar-meta {flex-shrink:0;gap:8px}
+    #page-total,#tag-total {white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--text-secondary)}
+    #page-total {align-self:center;padding-inline:3px;font-size:11px}
+    #tag-title {margin-right:0} #tag-total {margin-right:auto}
+    #tag-jump-page {width:6em}
+    #tag-dialog {max-height:92dvh}
+    #tag-grid {grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:6px}
+    .tag-thumb {min-height:100px;height:104px}
+    .tag-card {gap:4px} .tag-card small:empty {display:none}
+    .tag-card[data-selected="true"] {border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);background:var(--accent-soft)}
+    .tag-card-head span {font-size:11px;color:var(--text-secondary)}
+    .tag-card-actions,#tag-quick,.tag-zoom-foot {display:flex;align-items:center;gap:5px}
+    .tag-card-actions select {min-width:0;flex:1}
+    .tag-card-actions button {padding-inline:6px}
+    #tag-quick {flex-wrap:wrap;padding:0 16px 6px}
+    #tag-quick span {color:var(--text-secondary)}
+    #tag-zoom-dialog {padding:0;border:1px solid var(--border-control);border-radius:9px;width:min(1000px,95vw);height:min(92dvh,950px);color:var(--text-primary);background:var(--bg-surface)}
+    #tag-zoom-dialog[open] {display:flex;flex-direction:column}
+    #tag-zoom-dialog::backdrop {background:#0009}
+    .tag-zoom-stage {flex:1;min-height:0;display:grid;place-items:center;background:var(--bg-canvas);padding:6px}
+    #tag-zoom-img {display:block;max-width:100%;max-height:100%;min-height:0;object-fit:contain}
+    #tag-zoom-img:not([src]),#tag-zoom-message:empty {display:none}
+    .tag-zoom-foot {padding:7px 12px;justify-content:center}
+    @media(max-width:600px) {
+      #tag-grid {grid-template-columns:repeat(2,minmax(0,1fr));padding:6px}
+      .tag-tools,#tag-quick {padding-inline:8px} .tag-card-actions button,.tag-zoom-foot button,#tag-zoom-close {min-height:38px}
+    }
   </style>
 </head>
 <body>
@@ -1032,6 +1061,7 @@
       </div>
       <div class="studio-caption">PDF 文字工作台</div>
       <div class="topbar-meta">
+        <select id="ui-language" aria-label="界面语言"><option value="zh-CN" lang="zh-CN">简体中文</option><option value="ja" lang="ja">日本語</option><option value="en" lang="en">English</option></select>
         <span class="badge"><span class="badge-dot" aria-hidden="true"></span>本地处理</span>
       </div>
     </header>
@@ -1069,7 +1099,7 @@
         </section>
         <section class="group" aria-label="页面标签">
           <h2 class="group-title">页面标签 · 提取前分类</h2>
-          <button id="tag-open" disabled>页面缩略图 / 批量打标签</button>
+          <button id="tag-open" disabled>页面管理</button>
           <div id="tag-summary" class="tag-summary" aria-live="polite">导入 PDF 后可标记封面、插图、目录等</div>
           <div class="tag-current-row"><label for="tag-current">当前页标签</label><select id="tag-current" disabled><option value="body">正文</option><option value="cover">封面</option><option value="illustration">插图</option><option value="color">彩页</option><option value="titlepage">扉页（保留图片）</option><option value="toc">目录</option><option value="colophon">版权页 / 奥付</option><option value="blank">空白页</option><option value="exclude">手动排除</option></select></div>
           <small class="hint-text">只有正文页参与文字提取；封面、插图、彩页和扉页在 EPUB 中保留原图。</small>
@@ -1089,7 +1119,7 @@
                 <button id="prev" disabled title="上一页" aria-label="上一页">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
                 </button>
-                <input id="page" type="number" min="1" value="1" aria-label="页码">
+                <input id="page" type="number" min="1" value="1" aria-label="页码"><span id="page-total" aria-live="polite"> / —</span>
                 <button id="next" disabled title="下一页" aria-label="下一页">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
                 </button>
@@ -1232,18 +1262,25 @@
   </div>
 
   <dialog id="tag-dialog" aria-labelledby="tag-title">
-    <div class="tag-header"><h2 id="tag-title">页面分类与批量标签</h2><button id="tag-close">关闭</button></div>
+    <div class="tag-header"><h2 id="tag-title">页面管理</h2><span id="tag-total"></span><button id="tag-close">关闭</button></div>
     <div class="tag-tools">
+      <label for="tag-jump-page">跳至页码</label><input id="tag-jump-page" type="number" min="1" required value="1"><button id="tag-jump">跳转</button>
       <label for="tag-filter">筛选</label><select id="tag-filter"><option value="all">全部页面</option><option value="nonbody">非正文</option><option value="body">正文</option></select>
       <button id="tag-select-all">选中本屏</button><button id="tag-clear">清除选择</button>
       <input id="tag-range" placeholder="如 1-3, 12" aria-label="批量页码范围">
       <button id="tag-select-range">选中范围</button>
       <select id="tag-kind" aria-label="批量标签"><option value="body">正文</option><option value="cover">封面</option><option value="illustration">插图</option><option value="color">彩页</option><option value="titlepage">扉页（保留图片）</option><option value="toc">目录</option><option value="colophon">版权页 / 奥付</option><option value="blank">空白页</option><option value="exclude">手动排除</option></select><button id="tag-apply" class="primary">应用标签</button>
     </div>
+    <div id="tag-quick" role="group" aria-label="快捷标签"><span>快捷标签</span><button data-kind="cover">封面</button><button data-kind="illustration">插图</button><button data-kind="body">正文</button><button data-kind="exclude">手动排除</button></div>
     <div id="tag-message" role="status"></div>
     <div id="tag-grid"></div>
     <div class="tag-footer"><span id="tag-count"></span><div class="toolbar-controls"><button id="tag-prev">上一组</button><button id="tag-next">下一组</button></div></div>
   </dialog>
-  <script type="module" src="app-v050.js?ui=68"></script>
+  <dialog id="tag-zoom-dialog" aria-labelledby="tag-zoom-title">
+    <div class="tag-header"><strong id="tag-zoom-title"></strong><button id="tag-zoom-close" autofocus>关闭大图</button></div>
+    <div class="tag-zoom-stage"><span id="tag-zoom-message" role="status"></span><img id="tag-zoom-img" alt=""></div>
+    <div class="tag-zoom-foot"><button id="tag-zoom-prev">上一页</button><button id="tag-zoom-next">下一页</button></div>
+  </dialog>
+  <script type="module" src="app-v050.js?ui=69"></script>
 </body>
 </html>
