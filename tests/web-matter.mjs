@@ -63,3 +63,31 @@ const bundles=[q('第１章第１話〜第２話（削除予定）',1,true),q('�
 assert.deepEqual(findRepeatedBundles(bundles),[{title:bundles[0].text,fromPage:1,toPage:9,episodes:2,individualFromPage:10}]);
 assert.deepEqual(findRepeatedBundles(bundles.map((b,i)=>i===5?{...b,text:'差異'+body2}:b)),[]);
 console.log('PASS: verifiable repeated compilation warning, distinct text never marked');
+
+// Five fixed rows are an independent template, not a generic “R18” filter.
+const ratedRows=['架空の試験本','架空の筆名','！18禁要素を含みます。本作品は18歳未満の方が閲覧してはいけません！','タテ書き小説ネット［Ｘ指定］ By ヒナプロジェクト','https://pdfnovels.net/'];
+const rated=(rows=ratedRows,page=1)=>({page,blocks:blocks(...rows)});
+assert.deepEqual(readWebCover(rated()),{title:ratedRows[0],author:ratedRows[1]});
+assert.deepEqual(filterChapterNotes([rated()],settings).pages[0].blocks.map(b=>b.text),ratedRows.slice(0,2));
+for(const sample of [rated(ratedRows,2),rated(ratedRows.slice(1)),rated([...ratedRows,'本文。']),rated(ratedRows.map((t,i)=>i===2?'18禁の登場人物のセリフ。':t)),rated(ratedRows.map((t,i)=>i===3?'タテ書き小説ネット By ヒナプロジェクト':t)),rated(ratedRows.map((t,i)=>i===4?'http://example.invalid/':t))]){
+ assert.equal(readWebCover(sample),null);assert.deepEqual(filterChapterNotes([sample],settings).pages[0].blocks,sample.blocks);
+}
+console.log('PASS: exact five-line publisher cover, preserved author/title, reject changed notice, host, service and physical page.');
+
+const ratedTail={...colophon,blocks:colophon.blocks.map(b=>({...b,text:b.text.replace('ncode.syosetu.com','novel18.syosetu.com')}))};
+assert.ok(ratedTail.blocks.some(b=>b.text.includes('novel18.syosetu.com')));
+assert.equal(filterChapterNotes([cover,story,ratedTail],settings).pages.at(-1).blocks.length,0);
+for(const domain of ['novel18.syosetu.com.example.invalid','novel17.syosetu.com']){
+ const foreign={...ratedTail,blocks:ratedTail.blocks.map(b=>({...b,text:b.text.replace('novel18.syosetu.com',domain)}))};
+ assert.deepEqual(filterChapterNotes([cover,story,foreign],settings).pages.at(-1).blocks,foreign.blocks);
+}
+console.log('PASS: exact last-page publisher footer accepts official alternate host, rejects lookalikes.');
+
+const splitImprint=rated(['架空の記録','人工著者','ＰＤＦ小説ネット','Ｂyウメ研究所','http://pdfnovels.net/']);
+assert.deepEqual(readWebCover(splitImprint),{title:'架空の記録',author:'人工著者'});
+const wrongImprint=rated(['架空の記録','人工著者','ＰＤＦ小説ネット','Ｂy別の団体','http://pdfnovels.net/']);assert.equal(readWebCover(wrongImprint),null);
+const legacyTail={...colophon,blocks:colophon.blocks.map((b,i)=>i===1?{...b,text:'ＰＤＦ小説ネットは２００７年、ルビ対応の縦書き小説をインタ'}:b)};
+assert.equal(filterChapterNotes([splitImprint,story,legacyTail],settings).pages.at(-1).blocks.length,0);
+const differentIntro={...legacyTail,blocks:legacyTail.blocks.map((b,i)=>i===1?{...b,text:'ＰＤＦ小説ネットは２００７年、架空の小説の舞台だった。'}:b)};
+assert.deepEqual(filterChapterNotes([splitImprint,story,differentIntro],settings).pages.at(-1).blocks,differentIntro.blocks);
+console.log('PASS: separate publisher/byline cover and alternate verified colophon opening; arbitrary intro and byline retained');
