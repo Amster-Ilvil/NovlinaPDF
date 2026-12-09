@@ -253,7 +253,32 @@ function webMixed(chars,d,result){
   const blocks=[];for(const [groups,orientation] of [[vg,'vertical'],[hg,'horizontal']])for(const g of groups){const {text,damage}=groupContent(g,orientation==='horizontal'),avg=g.reduce((s,c)=>s+c.size,0)/g.length;blocks.push({page:result.page,part:'full',orientation,text,box:[min(g,'x'),min(g,'y'),max(g,'x')+avg,max(g,'y')+avg],region:[0,0,d.width,d.height],damage})}const inv=a=>[...compact(a.map(b=>b.text).join(''))].sort().join('');if(inv(blocks)!==inv(result.blocks))return null;return {...result,blocks,orientation:'mixed',webMixed:true,...(verifiedTitle?{webColophonTitle:verifiedTitle}:{})}}
 function webFormat(bs,geom,indent){let out=[];for(let i=0;i<bs.length;i++){const b=bs[i],prev=bs[i-1],s=b.text;const isTitle=b.heading===true;const prevTitle=prev?.heading===true;let join=false;if(prev&&!isTitle&&!prevTitle&&!webStructural(s)&&!webStructural(prev.text)&&b.orientation==='vertical'&&prev.orientation==='vertical'&&b.page-prev.page<=1){const same=b.page===prev.page,near=same?Math.abs(prev.box[0]-b.box[0]-geom.pitch)<1:Math.abs(prev.box[0]-geom.left)<1&&Math.abs(b.box[0]-geom.right)<1;const open=webUnclosed(out.at(-1)?.text||prev.text);const full=prev.box[3]>=geom.bottom-0.8||(open&&prev.box[3]>=geom.bottom-14.8);const atTop=Math.abs(b.box[1]-geom.top)<0.8;const unindented=!b.leading;const explicitContinuation= /^[」』〉》）】、。]|^[ぁぃぅぇぉっゃゅょァィゥェォッャュョー]/u.test(s);const end=prev.text.trimEnd();const repeatedDash=/[―—─]$/u.test(end)&&/^[―—─]/u.test(s);const noBreak=repeatedDash||(webUnclosed(out.at(-1)?.text||prev.text)&&!startsQuote(s))||!webTerminal.test(end)||explicitContinuation||(/[」』]$/u.test(end)&&/^(?:から|まで|より|って|[をがにへとではのもや])/u.test(s));join=near&&full&&atTop&&unindented&&noBreak;}if(join){out.at(-1).text+=s;out.at(-1).endPage=b.page;out.at(-1).source.push(i)}else out.push({page:b.page,endPage:b.page,source:[i],text:s,heading:isTitle,leading:b.leading||''})}return out.map(b=>({...b,text:indent&&!b.heading?b.leading+b.text:b.text}))}
 
-function formatDocumentBase(pages,{indent=true,webProfile=false}={}){const all=pages.flatMap(p=>p.blocks);if(!webProfile)return formatBlocks(all,{indent});const first=pages.findIndex(p=>p.webGrid&&p.blocks[0]?.heading);if(first<0&&!pages.some(p=>p.webMixed))return formatBlocks(all,{indent});let out=[],offset=0,run=[],mode=null;const flush=()=>{if(!run.length)return;const fmt=mode==='web'?webFormat(run,{top:111.36,bottom:531.4,pitch:22.68,left:83.71,right:741.35},indent):mode==='mixed'?run.map((b,i)=>({page:b.page,endPage:b.page,source:[i],text:b.text,heading:false})):formatBlocks(run,{indent});out.push(...fmt.map(b=>({...b,source:b.source.map(i=>i+offset)})));offset+=run.length;run=[]};for(const [i,p] of pages.entries()){if(!p.blocks.length)continue;const m=p.webMixed?'mixed':first>=0&&i>=first&&p.webGrid?'web':'general';if(mode!==m){flush();mode=m}run.push(...p.blocks)}flush();if(compact(out.map(b=>b.text).join(''))!==compact(all.map(b=>b.text).join('')))throw Error('字符保全失败');return out}
+function formatDocumentBase(pages,{indent=true,webProfile=false}={}){
+  const all=pages.flatMap(p=>p.blocks);
+  if(!webProfile)return formatBlocks(all,{indent});
+  const first=pages.findIndex(p=>p.webGrid&&p.blocks[0]?.heading);
+  if(first<0&&!pages.some(p=>p.webMixed))return formatBlocks(all,{indent});
+  const out=[];let offset=0,run=[],mode=null;
+  const flush=()=>{
+    if(!run.length)return;
+    const fmt=mode==='web'?webFormat(run,{top:111.36,bottom:531.4,pitch:22.68,left:83.71,right:741.35},indent)
+      :mode==='mixed'?run.map((b,i)=>({page:b.page,endPage:b.page,source:[i],text:b.text,heading:false}))
+      :formatBlocks(run,{indent});
+    // A homogeneous run can be a whole novel. Spreading its paragraphs into
+    // one function call exceeds engine-dependent argument limits on long books.
+    for(const b of fmt)out.push({...b,source:b.source.map(i=>i+offset)});
+    offset+=run.length;run=[];
+  };
+  for(const [i,p] of pages.entries()){
+    if(!p.blocks.length)continue;
+    const m=p.webMixed?'mixed':first>=0&&i>=first&&p.webGrid?'web':'general';
+    if(mode!==m){flush();mode=m}
+    for(const block of p.blocks)run.push(block);
+  }
+  flush();
+  if(compact(out.map(b=>b.text).join(''))!==compact(all.map(b=>b.text).join('')))throw Error('字符保全失败');
+  return out;
+}
 
 // Lossless final boundary review, adapted from Novel Formatter's PDF-text rules:
 // quote-proven adjacency first, physical geometry for ordinary cross-page joins,
