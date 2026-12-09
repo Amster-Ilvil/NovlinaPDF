@@ -24,6 +24,7 @@ test('Reject altered template, extra novel prose, incorrect ID, chapter-like met
   const markedSamePage={...notice,blocks:[...notice.blocks,{text:'独立章',heading:true,titleBold:true}]};
   assert.deepEqual(run([markedSamePage,titled(3)]).pages[0].blocks,markedSamePage.blocks.slice(-2));
 });
+const fixedImprint='ＰＤＦ小説ネット発足にあたってＰＤＦ小説ネット（現、タテ書き小説ネット）は２００７年、ルビ対応の縦書き小説をインターネット上で配布するという目的の基、小説家になろうの子サイトとして誕生しました。ケータイ小説が流行し、最近では横書きの書籍も誕生しており、既存書籍の電子出版など一部を除きインターネット関連＝横書きという考えが定着しようとしています。そんな中、誰もが簡単にＰＤＦ形式の小説を作成、公開できるようにしたのがこのＰＤＦ小説ネットです。インターネット発の縦書き小説を思う存分、堪能してください。';
 const names=['仮題甲','仮題乙','仮名'];
 const wrapped={...P(1,...names,'タテ書き小説ネット Byヒナプロジェクト','https://pdfnovels.net/'),width:841.89,height:595.28};
 for(const [i,y,h] of [[0,229.6,20],[1,258,20],[2,354.3,12]])
@@ -54,7 +55,7 @@ test('Exact R18 Hina imprint only on its measured five-line first-page cover',()
   const shifted=structuredClone(cover);shifted.blocks[3].box[1]+=5;assert.equal(readWebCover(shifted),null);
 });
 test('A two-line publisher title needs independent metadata corroboration, not just any caption',()=>{
-  const tail={...P(10,'ＰＤＦ小説ネット発足にあたって','ＰＤＦ小説ネット（仮）','この小説の詳細については以下のＵＲＬをご覧ください。','https://ncode.syosetu.com/n1234ab/','仮題甲','仮題乙','2020年1月2日03時04分発行'),webColophonTitle:'仮題甲仮題乙'};
+  const tail={...P(10,fixedImprint,'この小説の詳細については以下のＵＲＬをご覧ください。','https://ncode.syosetu.com/n1234ab/','仮題甲','仮題乙','2020年1月2日03時04分発行'),webColophonTitle:'仮題甲仮題乙'};
   assert.deepEqual(run([notice,tail]).pages.at(-1).blocks,[]);
   assert.deepEqual(run([wrapped,tail]).pages.at(-1).blocks,[]);
   for(const title of ['別の作品','仮題甲注釈']){const q={...tail,webColophonTitle:title};assert.equal(run([notice,q]).pages.at(-1),q)}
@@ -65,7 +66,7 @@ test('A two-line publisher title needs independent metadata corroboration, not j
   assert.deepEqual(check({verifiedCoverTitle:fromOpen.title}).blocks,[]);
   assert.equal(check({title:fromOpen.title,fileName:fromOpen.title}),tail);
   assert.equal(check({verifiedCoverTitle:fromOpen.title.slice(0,-1)}),tail);
-  const foreign={...tail,blocks:tail.blocks.map((b,i)=>i===3?block('https://example.invalid/n1234ab/'):b)};
+  const foreign={...tail,blocks:tail.blocks.map((b,i)=>i===2?block('https://example.invalid/n1234ab/'):b)};
   assert.equal(filterChapterNotes([imageOnly,foreign],{...settings,verifiedCoverTitle:fromOpen.title}).pages[1],foreign);
 });
 
@@ -78,7 +79,15 @@ test('One bracketed title must equal the verified printed cover; reserved tags a
   assert.ok(filter(rows,{verifiedCoverTitle:val}).pages[0].skipped);
   assert.equal(filter(rows,{title:val,fileName:val}).pages[0],rows[0]);
   assert.equal(filter(rows,{verifiedCoverTitle:'仮の本'}).pages[0],rows[0]);
-  for(const text of ['【作者名】','【小説名】','【別】追加','【仮【内】名】']){
+  // A real-word prefix and one bracketed suffix can be a title, but the
+  // two synopsis fragments stay if the following physical page has no heading.
+  const suffix='仮本【青の部】',ordinary=P(3,'これは本文。'),source=make(suffix);
+  source.blocks.push(block('二段目の要旨。'));
+  const r=filter([source,ordinary],{verifiedCoverTitle:suffix});
+  assert.deepEqual(r.pages[0].blocks,source.blocks.slice(-2));assert.equal(r.pages[1],ordinary);
+  assert.equal(filter([source,ordinary],{verifiedCoverTitle:'仮本【赤の部】'}).pages[0],source);
+  assert.equal(filter([source,ordinary],{title:suffix,fileName:suffix}).pages[0],source);
+  for(const text of ['【作者名】','【小説名】','【別】追加','【仮【内】名】','仮【著】【二】','仮【作者名】']){
     const p=make(text);assert.equal(filter([p,titled(3)],{verifiedCoverTitle:text}).pages[0],p);
   }
   const noBreak=filter([make(val),P(3,'残す本文。')],{verifiedCoverTitle:val});
@@ -88,7 +97,7 @@ test('One bracketed title must equal the verified printed cover; reserved tags a
 // Public imprint boilerplate; title, URL, issue date and coordinates below
 // are a neutral generated control. The callback intentionally marks *all*
 // glyphs horizontal, though the imprint is physically printed in columns.
-const fixedImprint='ＰＤＦ小説ネット発足にあたってＰＤＦ小説ネット（現、タテ書き小説ネット）は２００７年、ルビ対応の縦書き小説をインターネット上で配布するという目的の基、小説家になろうの子サイトとして誕生しました。ケータイ小説が流行し、最近では横書きの書籍も誕生しており、既存書籍の電子出版など一部を除きインターネット関連＝横書きという考えが定着しようとしています。そんな中、誰もが簡単にＰＤＦ形式の小説を作成、公開できるようにしたのがこのＰＤＦ小説ネットです。インターネット発の縦書き小説を思う存分、堪能してください。';
+
 const lengths=[15,29,31,30,30,30,31,30,24];
 function quartzTail({boiler=fixedImprint,dy=0,url='https://novel18.syosetu.com/n1234ab/',folio='9',webTail=true}={}){
   let pos=0;const rows=lengths.map((len,i)=>{

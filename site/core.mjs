@@ -210,6 +210,10 @@ const quartzPublisherRows=[
   '公開できるようにしたのがこのpdf小説ネットです。インターネ',
   'ット発の縦書き小説を思う存分、堪能してください。'
 ];
+// The two verified editions differ by this parenthetical name only. Compare the
+// entire normalized imprint across physical lines, not just its first phrase.
+const publisherWithAlias=quartzPublisherRows.join('');
+const publisherImprints=new Set([publisherWithAlias,publisherWithAlias.replace('(現、タテ書き小説ネット)','')]);
 function quartzPublisherGroups(chars,d,result){
   if(!webDimensions(d)||!chars.length||result.verifiedPageNumber!==String(result.page-1)||
     !chars.every(c=>c.w===0&&c.dir[0]>.99&&Math.abs(c.dir[1])<.01))return null;
@@ -607,13 +611,13 @@ function noticeFields(page,verifiedTitle){
     ||bs.slice(0,end+1).some(b=>b.heading)||rows.slice(title+1,nc).some(x=>!x)
     ||rows.slice(au+1,end).some(x=>!x||/[【】]/u.test(x)))return null;
   const name=rows.slice(title+1,nc).join('');
-  // One actual title may be printed wholly inside corner brackets. Admit
-  // it only if an independently verified cover has that exact title; do
-  // not treat a second metadata label, UI title or arbitrary caption as one.
-  if(/[【】]/u.test(name)&&(nc!==title+2||!/^【[^【】]+】$/u.test(name)||
-    ['【小説タイトル】','【小説名】','【nコード】','【作者名】','【あらすじ】'].includes(name)||
+  // An attested one-row title can be bracketed, or end in a single bracketed
+  // subtitle. Both need an exact independent cover match. Nested groups and
+  // metadata tags are not titles, even inside a corroborated-looking string.
+  if(/[【】]/u.test(name)&&(nc!==title+2||!/^[^【】]*【[^【】]+】$/u.test(name)||
+    /【(?:小説タイトル|小説名|nコード|作者名|あらすじ)】/u.test(name)||
     typeof verifiedTitle!=='string'||name!==normalizeWebMatter(verifiedTitle)))return null;
-  return {end:end+1,title:name};
+  return {end:end+1,title:name,ncode:rows[nc+1]};
 }
 
 function filterWebPdfMatter(pages,verifiedCoverTitle){
@@ -663,18 +667,18 @@ function filterWebPdfMatter(pages,verifiedCoverTitle){
   const last=pages.at(-1);
   if(last&&!last.skipped){
     const rows=last.blocks.map(b=>normalizeWebMatter(b.text));
-    const heading=rows[0]==='pdf小説ネット発足にあたって';
-    const introduction=rows[1]?.startsWith('pdf小説ネット(')
-      || rows[1]?.startsWith('pdf小説ネットは2007年、ルビ対応の縦書き小説をインタ');
-    const source=rows.some((row,i)=>row==='この小説の詳細については以下のurlをご覧ください。'
-      &&/^https?:\/\/(?:ncode|novel18)\.syosetu\.com\/n\d{4}[a-z]{1,2}\/?$/u.test(rows[i+1]||''));
-    const publication=/^\d{4}年\d{1,2}月\d{1,2}日\d{1,2}時\d{2}分発行$/u.test(rows.at(-1)||'');
-    const titleVerified=!last.webColophonTitle||(fields&&fields.title===normalizeWebMatter(last.webColophonTitle))
-      ||(coverIndex>=0&&normalizeWebMatter(readWebCover(pages[coverIndex]).title)===normalizeWebMatter(last.webColophonTitle))
-      // During normal conversion the verified cover page becomes image-only.
-      // The worker passes the imprint-verified original, never the UI title.
-      ||(typeof verifiedCoverTitle==='string'&&normalizeWebMatter(verifiedCoverTitle)===normalizeWebMatter(last.webColophonTitle));
-    if(heading&&introduction&&source&&publication&&titleVerified&&!last.blocks.slice(1).some(b=>b.heading)){
+    const detail=rows.indexOf(detailLabel),url=rows[detail+1]||'';
+    const titleRows=rows.slice(detail+2,-1),title=titleRows.join('');
+    const verifiedTitles=[fields?.title,coverIndex>=0?readWebCover(pages[coverIndex]).title:null,verifiedCoverTitle]
+      .filter(s=>typeof s==='string'&&s.length).map(normalizeWebMatter);
+    // Only corroborated titles belong in the bibliographic slot: an omitted
+    // or extra sentence must not be silently treated as publisher material.
+    const exactTitle=verifiedTitles.includes(title)&&
+      (titleRows.length===1||titleRows.length===2&&typeof last.webColophonTitle==='string'&&
+        title===normalizeWebMatter(last.webColophonTitle))&&titleRows.every(Boolean);
+    const imprint=detail>0&&publisherImprints.has(rows.slice(0,detail).join(''));
+    const validURL=sourceURL.test(url)&&(!fields||url.replace(/\/$/u,'').split('/').at(-1)===fields.ncode);
+    if(imprint&&exactTitle&&validURL&&issueDate.test(rows.at(-1)||'')&&!last.blocks.some(b=>b.heading)){
       remove([pages.length-1],0,'web-publisher-matter','verified-pdfnovels-colophon');
     }
   }

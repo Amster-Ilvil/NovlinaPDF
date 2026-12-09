@@ -9,8 +9,10 @@ const noticeEnd={page:3,blocks:blocks('あらすじの続き')};
 const note={page:4,blocks:[heading('登場人物紹介（ネタバレあり）（前書き）'),...blocks('作者のコメント。')]};
 const story={page:5,blocks:[heading('登場人物紹介（ネタバレあり）'),...blocks('http://ncode.syosetu.com/n4562o/','本文は続く。')]};
 const afterword={page:6,blocks:[heading('登場人物紹介（ネタバレあり）（後書き）'),...blocks('作者のコメント。')]};
+// Public imprint only; neutral case variants change individual sentences.
+const imprintBody='ＰＤＦ小説ネット（現、タテ書き小説ネット）は２００７年、ルビ対応の縦書き小説をインターネット上で配布するという目的の基、小説家になろうの子サイトとして誕生しました。ケータイ小説が流行し、最近では横書きの書籍も誕生しており、既存書籍の電子出版など一部を除きインターネット関連＝横書きという考えが定着しようとしています。そんな中、誰もが簡単にＰＤＦ形式の小説を作成、公開できるようにしたのがこのＰＤＦ小説ネットです。インターネット発の縦書き小説を思う存分、堪能してください。';
 const colophon={page:7,blocks:blocks(
-  'ＰＤＦ小説ネット発足にあたって','ＰＤＦ小説ネット（現、タテ書き小説ネット）は…',
+  'ＰＤＦ小説ネット発足にあたって',imprintBody,
   'この小説の詳細については以下のＵＲＬをご覧ください。','http://ncode.syosetu.com/n4562o/','王人','2020年1月2日03時04分発行'
 )};
 const pages=[cover,notice,noticeEnd,note,story,afterword,colophon];
@@ -88,8 +90,21 @@ console.log('PASS: exact last-page publisher footer accepts official alternate h
 const splitImprint=rated(['架空の記録','人工著者','ＰＤＦ小説ネット','Ｂyウメ研究所','http://pdfnovels.net/']);
 assert.deepEqual(readWebCover(splitImprint),{title:'架空の記録',author:'人工著者'});
 const wrongImprint=rated(['架空の記録','人工著者','ＰＤＦ小説ネット','Ｂy別の団体','http://pdfnovels.net/']);assert.equal(readWebCover(wrongImprint),null);
-const legacyTail={...colophon,blocks:colophon.blocks.map((b,i)=>i===1?{...b,text:'ＰＤＦ小説ネットは２００７年、ルビ対応の縦書き小説をインタ'}:b)};
+const legacyTail={...colophon,blocks:colophon.blocks.map((b,i)=>i===1?{...b,text:imprintBody.replace('（現、タテ書き小説ネット）','')}:i===4?{...b,text:splitImprint.blocks[0].text}:b)};
 assert.equal(filterChapterNotes([splitImprint,story,legacyTail],settings).pages.at(-1).blocks.length,0);
 const differentIntro={...legacyTail,blocks:legacyTail.blocks.map((b,i)=>i===1?{...b,text:'ＰＤＦ小説ネットは２００７年、架空の小説の舞台だった。'}:b)};
 assert.deepEqual(filterChapterNotes([splitImprint,story,differentIntro],settings).pages.at(-1).blocks,differentIntro.blocks);
 console.log('PASS: separate publisher/byline cover and alternate verified colophon opening; arbitrary intro and byline retained');
+
+// Every character before the detail label must belong to one of two
+// verified public imprints, and all rows after it must be accounted for.
+for(const [i,change] of [[1,s=>s.replace('誕生しました。','誕生しました。架空の物語。')],[1,s=>s.slice(0,-1)],[3,s=>s.replace('n4562o','n1234ab')],[4,s=>s+'次の文章。']]){
+ const altered={...colophon,blocks:colophon.blocks.map((b,j)=>j===i?{...b,text:change(b.text)}:b)};
+ assert.equal(filterChapterNotes([cover,notice,altered],settings).pages.at(-1),altered);
+}
+for(const at of [1,2,3,4,5]){
+ const inserted={...colophon,blocks:colophon.blocks.toSpliced(at,0,{text:'追加の中立な文。'})};
+ assert.equal(filterChapterNotes([cover,notice,inserted],settings).pages.at(-1),inserted);
+}
+assert.equal(filterChapterNotes([colophon],settings).pages[0],colophon);
+console.log('PASS: preserve inserted or replaced imprint/body text, wrong title and N-code, and uncorroborated bibliography');
