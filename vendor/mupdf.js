@@ -1111,7 +1111,9 @@ export class StructuredText extends Userdata {
 					if (walker.onChar) {
 						let ch = libmupdf._wasm_stext_line_get_first_char(line);
 						while (ch) {
-							let ch_rune = String.fromCharCode(libmupdf._wasm_stext_char_get_c(ch));
+							// NovlinaPDF modification: preserve the full Unicode scalar returned by MuPDF.
+							const code = libmupdf._wasm_stext_char_get_c(ch);
+							let ch_rune = code >= 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff) ? String.fromCodePoint(code) : "�";
 							let ch_origin = fromPoint(libmupdf._wasm_stext_char_get_origin(ch));
 							let ch_font = new Font(libmupdf._wasm_stext_char_get_font(ch));
 							let ch_size = libmupdf._wasm_stext_char_get_size(ch);

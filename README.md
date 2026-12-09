@@ -9,3 +9,5 @@
 全程在浏览器本地处理，不上传 PDF，无需 API Key。仅支持带文字层的 PDF，不支持扫描件 OCR。
 
 许可证：[AGPL-3.0-or-later](LICENSE) · [MuPDF.js](https://github.com/ArtifexSoftware/mupdf)
+
+构建说明：2026-12-09 的网页构建仅修正 MuPDF.js 1.26.4 文字遍历回调的 Unicode 码点处理，使 𠮷 等扩展汉字不被截断；MuPDF WASM 二进制未修改。修正和上游版本校验见 [build.mjs](build.mjs)。
