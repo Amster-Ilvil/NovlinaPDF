@@ -6,14 +6,29 @@ export const compact=s=>s.replace(/\s/gu,'');
 const semantic=s=>Array.from(s,c=>/[\u2f00-\u2fd5\ufe10-\ufe19\ufe30-\ufe48]/u.test(c)?c.normalize('NFKC'):c).join('');
 const native=c=>c.w===1||Math.abs(c.dir[1])>Math.abs(c.dir[0]);
 export function parseRanges(s,n){const out=new Set();for(const t of s.split(/[,，、\s]+/u).filter(Boolean)){const m=/^(\d+)(?:[-–](\d+))?$/.exec(t);if(!m)throw Error('无效页码范围: '+t);const a=+m[1],b=+(m[2]||m[1]);if(a<1||b<a||b>n)throw Error('页码超出范围: '+t);for(let i=a;i<=b;i++)out.add(i)}return out}
-export function collect(page,threshold=8,captureSpaces=false,unclip=false){const bounds=page.getBounds(),[ox,oy,x1,y1]=bounds,chars=[],lines=[],spaces=[];let current=null,small=0,rubySmall=0,otherSmall=0,order=0;const st=page.toStructuredText(unclip?'preserve-whitespace,clip=no':'preserve-whitespace');try{st.walk({beginLine(_b,w,dir){current={w,dir,chars:[]};lines.push(current)},onChar(c,o,_font,size,q){let bold=false;try{if(captureSpaces&&size>=threshold&&c.trim())bold=!!_font.isBold?.()}finally{_font.destroy()};if(!current)throw Error('Missing line');if(c.trim())current.chars.push({x:o[0]-ox,y:o[1]-oy});if(size<threshold){small++;if(c.trim()){if(native(current)&&Math.abs(size-7)<.25)rubySmall++;else otherSmall++}return}if(!c.trim()){if(captureSpaces)spaces.push({c:semantic(c),x:o[0]-ox,y:o[1]-oy,size,w:current.w,dir:current.dir});return}const x0=Math.min(q[0],q[2],q[4],q[6])-ox,x1=Math.max(q[0],q[2],q[4],q[6])-ox,y0=Math.min(q[1],q[3],q[5],q[7])-oy,y1=Math.max(q[1],q[3],q[5],q[7])-oy;chars.push({c:semantic(c),raw:c,x:o[0]-ox,y:o[1]-oy,x0,x1,y0,y1,size,w:current.w,dir:current.dir,order:order++,...(captureSpaces?{bold}:{})})}})}finally{st.destroy()}let v=0,h=0,a=0;for(const l of lines){let n=l.chars.length;if(!n)continue;if(native(l)){v+=n;continue}if(n<3){a+=n;continue}let x=max(l.chars,'x')-min(l.chars,'x'),y=max(l.chars,'y')-min(l.chars,'y');if(y>x*1.25)v+=n;else if(x>y*1.25)h+=n;else a+=n}return {width:x1-ox,height:y1-oy,chars,small,rubySmall,otherSmall,...(captureSpaces?{spaces}:{}),orientation:h>Math.max(1,v)*2&&h>=a*.25?'horizontal':'vertical'}}
+export function collect(page,threshold=8,captureSpaces=false,unclip=false){const bounds=page.getBounds(),[ox,oy,x1,y1]=bounds,chars=[],lines=[],spaces=[];let current=null,small=0,rubySmall=0,otherSmall=0,order=0;const st=page.toStructuredText(unclip?'preserve-whitespace,clip=no':'preserve-whitespace');try{st.walk({beginLine(_b,w,dir){current={w,dir,chars:[],gap:'',previous:null};lines.push(current)},onChar(c,o,_font,size,q){let bold=false;try{if(captureSpaces&&size>=threshold&&c.trim())bold=!!_font.isBold?.()}finally{_font.destroy()};if(!current)throw Error('Missing line');if(c.trim())current.chars.push({x:o[0]-ox,y:o[1]-oy});if(size<threshold){current.gap='';current.previous=null;small++;if(c.trim()){if(native(current)&&Math.abs(size-7)<.25)rubySmall++;else otherSmall++}return}if(!c.trim()){if(current.previous!==null&&!native(current)&&/^[ \u00a0\u3000]+$/u.test(c))current.gap+=c;if(captureSpaces)spaces.push({c:semantic(c),x:o[0]-ox,y:o[1]-oy,size,w:current.w,dir:current.dir});return}const x0=Math.min(q[0],q[2],q[4],q[6])-ox,x1=Math.max(q[0],q[2],q[4],q[6])-ox,y0=Math.min(q[1],q[3],q[5],q[7])-oy,y1=Math.max(q[1],q[3],q[5],q[7])-oy;chars.push({c:semantic(c),raw:c,x:o[0]-ox,y:o[1]-oy,x0,x1,y0,y1,size,w:current.w,dir:current.dir,order:order++,...(current.gap?{gap:current.gap,previous:current.previous}:{}),...(captureSpaces?{bold}:{})});current.previous=order-1;current.gap=''}})}finally{st.destroy()}let v=0,h=0,a=0;for(const l of lines){let n=l.chars.length;if(!n)continue;if(native(l)){v+=n;continue}if(n<3){a+=n;continue}let x=max(l.chars,'x')-min(l.chars,'x'),y=max(l.chars,'y')-min(l.chars,'y');if(y>x*1.25)v+=n;else if(x>y*1.25)h+=n;else a+=n}return {width:x1-ox,height:y1-oy,chars,small,rubySmall,otherSmall,...(captureSpaces?{spaces}:{}),orientation:h>Math.max(1,v)*2&&h>=a*.25?'horizontal':'vertical'}}
+// Keep MuPDF's visible word separators only when both sides still occupy the
+// same horizontal output row in their original order. Never infer spaces from
+// distances, cross a line/filtered glyph, or contaminate vertical ruby grids.
+function horizontalGap(g,i){return i>0&&g[i].gap&&g[i].previous===g[i-1].order?g[i].gap:''}
+function rowText(g){return g.map((c,i)=>horizontalGap(g,i)+c.c).join('')}
+function groupContent(g,horizontal){
+  let text='',index=0;const damage=[];
+  for(let i=0;i<g.length;i++){
+    const c=g[i],gap=horizontal?horizontalGap(g,i):'';
+    text+=gap+c.c;index+=gap.length;
+    if(c.c.includes('\ufffd'))damage.push({index,bbox:[c.x0,c.y0,c.x1,c.y1]});
+    index+=c.c.length;
+  }
+  return {text,damage};
+}
 // Test a complete horizontal footer row before deleting any glyph. A numeric
 // suffix embedded in text is never treated as a standalone page number.
 function footer(chars,w,h,profile=false,no=0){
   const rows=tracks(chars.filter(c=>!native(c)&&c.y>h*.88),'horizontal');
   const remove=new Set();let verifiedPageNumber=null,suspectPageNumber=null;const suspectRows=[];
   for(const row of rows){
-    const text=row.map(c=>c.c).join(''),size=med(row.map(c=>c.size));
+    const text=rowText(row),size=med(row.map(c=>c.size));
     if(!/^[0-9]{1,4}$/u.test(text))continue;
     const center=(min(row,'x')+max(row,'x')+size)/2;
     if(Math.abs(center-w/2)>w*.16||row.some((c,i)=>i>0&&c.x-row[i-1].x>Math.max(c.size,row[i-1].size)*1.25))continue;
@@ -29,7 +44,7 @@ function footer(chars,w,h,profile=false,no=0){
 }
 export function splitY(chars,w,h,mode='auto'){if(mode==='off')return null;const fallback=mode==='force'?h/2:null;if(chars.length<80)return fallback;const intervals=chars.map(c=>[c.y0,c.y1]).sort((a,b)=>a[0]-b[0]),occupied=[];for(const [a,b] of intervals){const last=occupied.at(-1);if(last&&a<=last[1])last[1]=Math.max(last[1],b);else occupied.push([a,b])}const gaps=[],minGap=Math.max(6,med(chars.map(c=>c.size))*.72);for(let i=1;i<occupied.length;i++){const a=occupied[i-1][1],b=occupied[i][0],mid=(a+b)/2;if(b-a>=minGap&&mid/h>=.42&&mid/h<=.58)gaps.push({gap:b-a,mid})}gaps.sort((a,b)=>b.gap-a.gap||Math.abs(a.mid/h-.5)-Math.abs(b.mid/h-.5));if(!gaps.length)return fallback;const y=gaps[0].mid,t=chars.filter(c=>c.y<y),b=chars.filter(c=>c.y>=y),n=Math.max(40,Math.floor(chars.length*.18));if(Math.min(t.length,b.length)<n||Math.min(t.length,b.length)/Math.max(t.length,b.length)<.35)return fallback;const overlap=Math.max(0,Math.min(max(t,'x1'),max(b,'x1'))-Math.max(min(t,'x0'),min(b,'x0')));if(overlap/Math.max(1,Math.min(max(t,'x1')-min(t,'x0'),max(b,'x1')-min(b,'x0')))<.55||Math.min(max(t,'y1')-min(t,'y0'),max(b,'y1')-min(b,'y0'))<h*.18)return fallback;return y}
 export function tracks(chars,orientation){if(!chars.length)return [];const v=orientation==='vertical',axis=v?'x':'y',inline=v?'y':'x',tol=Math.max(.75,Math.min(med(chars.map(c=>c.size))*.42,4.4,5)),clusters=[];const sorted=[...chars].sort((a,b)=>(v?-1:1)*(a[axis]-b[axis])||a[inline]-b[inline]||a.order-b.order);for(const c of sorted){let best=null,dist=tol+1;for(const g of clusters){const d=Math.abs(g.center-c[axis]);if(d<=tol&&d<dist){best=g;dist=d}}if(!best)clusters.push({center:c[axis],chars:[c]});else{best.chars.push(c);const n=best.chars.length;best.center=(best.chars[Math.floor((n-1)/2)][axis]+best.chars[Math.floor(n/2)][axis])/2}}clusters.sort((a,b)=>(v?-1:1)*(a.center-b.center));return clusters.map(g=>g.chars.sort((a,b)=>v?(Math.round(a.y*100)-Math.round(b.y*100)||Number(native(b))-Number(native(a))||a.y-b.y||a.order-b.order):(a.x-b.x||a.order-b.order)))}
-export function extractPage(page,no,{threshold=8,direction='auto',split='auto',webProfile=false,webTail=false}={}){const d=collect(page,threshold,webProfile);if(webProfile&&direction==='auto'&&split==='auto'){restoreQuartzGrid(d);snapWebNarrowGlyphs(d)}const header=legacyHeader(d,webProfile,no),[chars,removed,verifiedPageNumber,suspectPageNumber,suspectRows]=footer(d.chars,d.width,d.height,webProfile,no),y=d.quartzGrid?null:splitY(chars,d.width,d.height,split),orientation=direction==='auto'?d.orientation:direction,regions=y===null?[[0,d.quartzGrid?Math.max(d.height+14,max(chars,'y')+.1):d.height,'full']]:[[0,y,'top'],[y,d.height,'bottom']],blocks=[];let dropped=0;for(const [a,b,part] of regions){const rr=chars.filter(c=>c.y>=a&&c.y<b),separate=orientation==='vertical'?suspectRows.filter(row=>row.every(c=>c.y>=a&&c.y<b)):[],separateIds=new Set(separate.flatMap(row=>row.map(c=>c.order)));for(const g of [...tracks(rr.filter(c=>!separateIds.has(c.order)),orientation),...separate]){const blockOrientation=separate.includes(g)?'horizontal':orientation;const text=g.map(c=>c.c).join('').trim(),mx=g.reduce((s,c)=>s+c.x,0)/g.length,my=g.reduce((s,c)=>s+c.y-a,0)/g.length;if(!webProfile&&y!==null&&g.every(c=>!native(c))&&/^[0-9]{1,4}$/.test(text)&&my>(b-a)*.88&&Math.abs(mx-d.width/2)<=d.width*.16&&!rr.some(c=>!g.includes(c)&&Math.abs(c.y-g[0].y)<=Math.max(.75,g[0].size*.25))){dropped+=g.length;continue}if(!text)continue;const avg=g.reduce((s,c)=>s+c.size,0)/g.length;blocks.push({page:no,part,orientation:blockOrientation,text,box:[min(g,'x'),min(g,'y'),max(g,'x')+avg,max(g,'y')+avg],region:[0,a,d.width,b],...(webProfile?{titleBold:g.every(c=>c.bold===true)}:{}),damage:g.flatMap((c,i)=>c.c.includes('\ufffd')?[{index:i,bbox:[c.x0,c.y0,c.x1,c.y1]}]:[])})}}const result={page:no,width:d.width,height:d.height,orientation,small:d.small,rubySmall:d.rubySmall,otherSmall:d.otherSmall,footer:removed+dropped,verifiedPageNumber,suspectPageNumber,header,split:y,blocks,...(d.quartzGrid?{quartzGrid:true}:{})};if(webProfile&&direction==='auto'&&split==='auto'&&webDimensions(d)){if(webTail){const mixed=webMixed(chars,d,result);if(mixed)return mixed}if(orientation==='vertical'&&y===null)webSpaces(result,d);if(result.webGrid||result.blocks[0]?.heading)recoverOverflowTitle(page,result,d,threshold)}return result}
+export function extractPage(page,no,{threshold=8,direction='auto',split='auto',webProfile=false,webTail=false}={}){const d=collect(page,threshold,webProfile);if(webProfile&&direction==='auto'&&split==='auto'){restoreQuartzGrid(d);snapWebNarrowGlyphs(d)}const header=legacyHeader(d,webProfile,no),[chars,removed,verifiedPageNumber,suspectPageNumber,suspectRows]=footer(d.chars,d.width,d.height,webProfile,no),y=d.quartzGrid?null:splitY(chars,d.width,d.height,split),orientation=direction==='auto'?d.orientation:direction,regions=y===null?[[0,d.quartzGrid?Math.max(d.height+14,max(chars,'y')+.1):d.height,'full']]:[[0,y,'top'],[y,d.height,'bottom']],blocks=[];let dropped=0;for(const [a,b,part] of regions){const rr=chars.filter(c=>c.y>=a&&c.y<b),separate=orientation==='vertical'?suspectRows.filter(row=>row.every(c=>c.y>=a&&c.y<b)):[],separateIds=new Set(separate.flatMap(row=>row.map(c=>c.order)));for(const g of [...tracks(rr.filter(c=>!separateIds.has(c.order)),orientation),...separate]){const blockOrientation=separate.includes(g)?'horizontal':orientation;const {text,damage}=groupContent(g,blockOrientation==='horizontal'),mx=g.reduce((s,c)=>s+c.x,0)/g.length,my=g.reduce((s,c)=>s+c.y-a,0)/g.length;if(!webProfile&&y!==null&&g.every(c=>!native(c))&&/^[0-9]{1,4}$/.test(text)&&my>(b-a)*.88&&Math.abs(mx-d.width/2)<=d.width*.16&&!rr.some(c=>!g.includes(c)&&Math.abs(c.y-g[0].y)<=Math.max(.75,g[0].size*.25))){dropped+=g.length;continue}if(!text)continue;const avg=g.reduce((s,c)=>s+c.size,0)/g.length;blocks.push({page:no,part,orientation:blockOrientation,text,box:[min(g,'x'),min(g,'y'),max(g,'x')+avg,max(g,'y')+avg],region:[0,a,d.width,b],...(webProfile?{titleBold:g.every(c=>c.bold===true)}:{}),damage})}}const result={page:no,width:d.width,height:d.height,orientation,small:d.small,rubySmall:d.rubySmall,otherSmall:d.otherSmall,footer:removed+dropped,verifiedPageNumber,suspectPageNumber,header,split:y,blocks,...(d.quartzGrid?{quartzGrid:true}:{})};if(webProfile&&direction==='auto'&&split==='auto'&&webDimensions(d)){if(webTail){const mixed=webMixed(chars,d,result);if(mixed)return mixed}if(orientation==='vertical'&&y===null)webSpaces(result,d);if(result.webGrid||result.blocks[0]?.heading)recoverOverflowTitle(page,result,d,threshold)}return result}
 const structural=s=>/^(?:第[一二三四五六七八九十百千〇零0-9０-９]+[章話節巻回幕篇編]|序章|終章|プロローグ|エピローグ|あとがき|後書き|[×＊*◇◆・…―─\s]{2,})$/u.test(s);
 const strong=/[。．︒！？!?‼⁉…‥—―」』﹂﹄）)】》]$/u;
 const quotePairs=[['「','」'],['『','』'],['（','）'],['(',')'],['【','】'],['《','》']];
@@ -138,7 +153,7 @@ function recoverOverflowTitle(page,result,d,threshold){
     h.text=candidate.text;h.box=candidate.box;
   }catch{/* keep the visible title if exact source evidence is unavailable */}
 }
-function webMixed(chars,d,result){const v=chars.filter(c=>c.w===1&&Math.abs(c.dir[1])>.9),h=chars.filter(c=>c.w===0&&Math.abs(c.dir[0])>.9);if(!v.length||!h.length||v.length+h.length!==chars.length||Math.max(...v.map(c=>c.x1))>=Math.min(...h.map(c=>c.x0)))return null;const vg=tracks(v,'vertical'),hg=tracks(h,'horizontal');if(vg.length!==9||hg.length!==4)return null;const blocks=[];for(const [groups,orientation] of [[vg,'vertical'],[hg,'horizontal']])for(const g of groups){const text=g.map(c=>c.c).join('').trim(),avg=g.reduce((s,c)=>s+c.size,0)/g.length;blocks.push({page:result.page,part:'full',orientation,text,box:[min(g,'x'),min(g,'y'),max(g,'x')+avg,max(g,'y')+avg],region:[0,0,d.width,d.height],damage:g.flatMap((c,i)=>c.c.includes('\ufffd')?[{index:i,bbox:[c.x0,c.y0,c.x1,c.y1]}]:[])})}const inv=a=>[...compact(a.map(b=>b.text).join(''))].sort().join('');if(inv(blocks)!==inv(result.blocks))return null;return {...result,blocks,orientation:'mixed',webMixed:true}}
+function webMixed(chars,d,result){const v=chars.filter(c=>c.w===1&&Math.abs(c.dir[1])>.9),h=chars.filter(c=>c.w===0&&Math.abs(c.dir[0])>.9);if(!v.length||!h.length||v.length+h.length!==chars.length||Math.max(...v.map(c=>c.x1))>=Math.min(...h.map(c=>c.x0)))return null;const vg=tracks(v,'vertical'),hg=tracks(h,'horizontal');if(vg.length!==9||hg.length!==4)return null;const blocks=[];for(const [groups,orientation] of [[vg,'vertical'],[hg,'horizontal']])for(const g of groups){const {text,damage}=groupContent(g,orientation==='horizontal'),avg=g.reduce((s,c)=>s+c.size,0)/g.length;blocks.push({page:result.page,part:'full',orientation,text,box:[min(g,'x'),min(g,'y'),max(g,'x')+avg,max(g,'y')+avg],region:[0,0,d.width,d.height],damage})}const inv=a=>[...compact(a.map(b=>b.text).join(''))].sort().join('');if(inv(blocks)!==inv(result.blocks))return null;return {...result,blocks,orientation:'mixed',webMixed:true}}
 function webFormat(bs,geom,indent){let out=[];for(let i=0;i<bs.length;i++){const b=bs[i],prev=bs[i-1],s=b.text;const isTitle=b.heading===true;const prevTitle=prev?.heading===true;let join=false;if(prev&&!isTitle&&!prevTitle&&!webStructural(s)&&!webStructural(prev.text)&&b.orientation==='vertical'&&prev.orientation==='vertical'&&b.page-prev.page<=1){const same=b.page===prev.page,near=same?Math.abs(prev.box[0]-b.box[0]-geom.pitch)<1:Math.abs(prev.box[0]-geom.left)<1&&Math.abs(b.box[0]-geom.right)<1;const open=webUnclosed(out.at(-1)?.text||prev.text);const full=prev.box[3]>=geom.bottom-0.8||(open&&prev.box[3]>=geom.bottom-14.8);const atTop=Math.abs(b.box[1]-geom.top)<0.8;const unindented=!b.leading;const explicitContinuation= /^[」』〉》）】、。]|^[ぁぃぅぇぉっゃゅょァィゥェォッャュョー]/u.test(s);const end=prev.text.trimEnd();const repeatedDash=/[―—─]$/u.test(end)&&/^[―—─]/u.test(s);const noBreak=repeatedDash||(webUnclosed(out.at(-1)?.text||prev.text)&&!startsQuote(s))||!webTerminal.test(end)||explicitContinuation||(/[」』]$/u.test(end)&&/^(?:から|まで|より|って|[をがにへとではのもや])/u.test(s));join=near&&full&&atTop&&unindented&&noBreak;}if(join){out.at(-1).text+=s;out.at(-1).endPage=b.page;out.at(-1).source.push(i)}else out.push({page:b.page,endPage:b.page,source:[i],text:s,heading:isTitle,leading:b.leading||''})}return out.map(b=>({...b,text:indent&&!b.heading?b.leading+b.text:b.text}))}
 
 function formatDocumentBase(pages,{indent=true,webProfile=false}={}){const all=pages.flatMap(p=>p.blocks);if(!webProfile)return formatBlocks(all,{indent});const first=pages.findIndex(p=>p.webGrid&&p.blocks[0]?.heading);if(first<0&&!pages.some(p=>p.webMixed))return formatBlocks(all,{indent});let out=[],offset=0,run=[],mode=null;const flush=()=>{if(!run.length)return;const fmt=mode==='web'?webFormat(run,{top:111.36,bottom:531.4,pitch:22.68,left:83.71,right:741.35},indent):mode==='mixed'?run.map((b,i)=>({page:b.page,endPage:b.page,source:[i],text:b.text,heading:false})):formatBlocks(run,{indent});out.push(...fmt.map(b=>({...b,source:b.source.map(i=>i+offset)})));offset+=run.length;run=[]};for(const [i,p] of pages.entries()){if(!p.blocks.length)continue;const m=p.webMixed?'mixed':first>=0&&i>=first&&p.webGrid?'web':'general';if(mode!==m){flush();mode=m}run.push(...p.blocks)}flush();if(compact(out.map(b=>b.text).join(''))!==compact(all.map(b=>b.text).join('')))throw Error('字符保全失败');return out}
@@ -390,6 +405,15 @@ export function filterChapterNotes(pages,{enabled=true,webProfile=false}={}){
       }
     }
     if(p.skipped||!info||p.blocks.slice(1).some(x=>x.heading))continue;
+    // A bare note has no episode identity. A valid layout/grid and the next
+    // afterword can also bracket a complete untitled short story. When the
+    // very next physical page is not independently titled, retain the note
+    // and *all* possible narrative rather than looking ahead for a terminator.
+    const following=pages[i+1];
+    if(!info.base&&following&&(following.page!==p.page+1||!provedTitle(following))){
+      records.push({kind:info.kind,title:b.text,fromPage:p.page,toPage:p.page,blocks:0,characters:0,retained:true,reason:'unnamed-note-without-immediate-boundary'});
+      continue;
+    }
     let end=i,boundary=null;
     const canSpanParagraphs=info.kind==='preface'||previousEpisode(i,info.base);
     // A matching named preface or a subsequent independently recognized title
@@ -416,12 +440,18 @@ export function filterChapterNotes(pages,{enabled=true,webProfile=false}={}){
 const normalizeWebMatter=s=>compact(s.normalize('NFKC')).toLowerCase();
 
 export function readWebCover(page){
-  if(page?.page!==1||page.blocks.length!==4)return null;
-  const [title,author,service,url]=page.blocks.map(b=>b.text.trim());
-  const serviceName=normalizeWebMatter(service);
-  const knownService=serviceName==='タテ書き小説ネットbyヒナプロジェクト'
-    ||serviceName==='pdf小説ネットbyウメ研究所';
-  if(!title||!author||!knownService||!/^https?:\/\/pdfnovels\.net\/?$/u.test(normalizeWebMatter(url)))return null;
+  if(page?.page!==1||![4,5].includes(page.blocks.length))return null;
+  const rows=page.blocks.map(b=>b.text.trim()),[title,author]=rows;
+  const service=normalizeWebMatter(rows.at(-2)),url=normalizeWebMatter(rows.at(-1));
+  // Five-row templates require either the exact imprint/byline split or
+  // the exact X-designated imprint paired with its separate age notice.
+  // Never identify covers from a rating, an author name or a URL alone.
+  const known=rows.length===4
+    ? service==='タテ書き小説ネットbyヒナプロジェクト'||service==='pdf小説ネットbyウメ研究所'
+    : (service==='タテ書き小説ネット[x指定]byヒナプロジェクト'
+       && normalizeWebMatter(rows[2])==='!18禁要素を含みます。本作品は18歳未満の方が閲覧してはいけません!')
+      || (normalizeWebMatter(rows[2])==='pdf小説ネット'&&service==='byウメ研究所');
+  if(!title||!author||!known||!/^https?:\/\/pdfnovels\.net\/?$/u.test(url))return null;
   return {title,author};
 }
 
@@ -477,9 +507,10 @@ function filterWebPdfMatter(pages){
   if(last&&!last.skipped){
     const rows=last.blocks.map(b=>normalizeWebMatter(b.text));
     const heading=rows[0]==='pdf小説ネット発足にあたって';
-    const introduction=rows[1]?.startsWith('pdf小説ネット(');
+    const introduction=rows[1]?.startsWith('pdf小説ネット(')
+      || rows[1]?.startsWith('pdf小説ネットは2007年、ルビ対応の縦書き小説をインタ');
     const source=rows.some((row,i)=>row==='この小説の詳細については以下のurlをご覧ください。'
-      &&/^https?:\/\/ncode\.syosetu\.com\/n\d{4}[a-z]{1,2}\/?$/u.test(rows[i+1]||''));
+      &&/^https?:\/\/(?:ncode|novel18)\.syosetu\.com\/n\d{4}[a-z]{1,2}\/?$/u.test(rows[i+1]||''));
     const publication=/^\d{4}年\d{1,2}月\d{1,2}日\d{1,2}時\d{2}分発行$/u.test(rows.at(-1)||'');
     if(heading&&introduction&&source&&publication&&!last.blocks.slice(1).some(b=>b.heading)){
       remove([pages.length-1],0,'web-publisher-matter','verified-pdfnovels-colophon');

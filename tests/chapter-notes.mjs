@@ -8,3 +8,15 @@ r=filterChapterNotes([p(1,'第１話（前書）',true,{full:true}),p(2,'続き'
 r=filterChapterNotes([p(1,'第一話（後書き）',true,{full:true}),p(2,'不明な続き',false,{full:true}),p(3,'最後の本文',false)],opts);assert.equal(r.records[0].retained,true);assert.ok(r.pages.every(x=>!x.skipped));
 r=filterChapterNotes([p(1,'前書きという語（後書き）',false),p(2,'番外編'),p(3,'（前書き）',true,{skipped:true})],opts);assert.equal(r.records.length,0);
 console.log('PASS chapter note filters, cache preservation, disabled, generic, multi-page, uncertain and normal headings.');
+
+// On a physically verified uninterrupted web grid neither an unnamed preface
+// nor the presence of a later afterword proves the intervening story is a note.
+const marker=(i,t)=>({...p(i,t),verifiedPageNumber:String(i-1)});
+const novel=Array.from({length:11},(_,k)=>({...p(4+k,'架空の短編本文'+k+'。',false),verifiedPageNumber:String(k+3)}));
+const short=[marker(3,'（前書き）'),...novel,marker(15,'（後書き）')];
+const filtered=filterChapterNotes(short,opts);
+assert.deepEqual(filtered.pages.slice(1,12),novel);
+assert.equal(filtered.records.find(z=>z.kind==='preface')?.retained,true);
+assert.ok(!filtered.pages[0].skipped&&filtered.pages[12].skipped);
+assert.ok(short.every(p=>!p.skipped)); // source records/cached pages never mutated
+console.log('PASS: unscoped preface cannot swallow eleven untitled story pages before an afterword');
