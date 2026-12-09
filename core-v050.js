@@ -197,14 +197,56 @@ function recoverOverflowTitle(page,result,d,threshold){
     h.text=candidate.text;h.box=candidate.box;
   }catch{/* keep the visible title if exact source evidence is unavailable */}
 }
-function webMixed(chars,d,result){const v=chars.filter(c=>c.w===1&&Math.abs(c.dir[1])>.9),h=chars.filter(c=>c.w===0&&Math.abs(c.dir[0])>.9);if(!v.length||!h.length||v.length+h.length!==chars.length||Math.max(...v.map(c=>c.x1))>=Math.min(...h.map(c=>c.x0)))return null;const vg=tracks(v,'vertical'),hg=tracks(h,'horizontal');if(vg.length!==9)return null;
-  // A two-line colophon title adds exactly one horizontal row. This is not
-  // a generic mixed-page sort: require its URL, date and fixed title slots.
-  const wrapped=hg.length===5&&normalizeWebMatter(rowText(hg[0]))===detailLabel
-    &&sourceURL.test(normalizeWebMatter(rowText(hg[1])))&&issueDate.test(normalizeWebMatter(rowText(hg[4])))
-    &&[2,3].every((i)=>hg[i].every(c=>Math.abs(c.y-[470.55,487.56][i-2])<.8&&Math.abs(c.size-12)<.3)
-      &&Math.abs(hg[i][0].x-425.2)<.8);
-  if(hg.length!==4&&!wrapped)return null;const blocks=[];for(const [groups,orientation] of [[vg,'vertical'],[hg,'horizontal']])for(const g of groups){const {text,damage}=groupContent(g,orientation==='horizontal'),avg=g.reduce((s,c)=>s+c.size,0)/g.length;blocks.push({page:result.page,part:'full',orientation,text,box:[min(g,'x'),min(g,'y'),max(g,'x')+avg,max(g,'y')+avg],region:[0,0,d.width,d.height],damage})}const inv=a=>[...compact(a.map(b=>b.text).join(''))].sort().join('');if(inv(blocks)!==inv(result.blocks))return null;return {...result,blocks,orientation:'mixed',webMixed:true,...(wrapped?{webColophonTitle:rowText(hg[2])+rowText(hg[3])}:{})}}
+// A Quartz reprint can mark every left-hand vertical glyph as horizontal.
+// Rebuild that one known publisher page only; a generic last-page column
+// sort (or only recognizing a URL) could scramble or suppress a real story.
+const quartzPublisherRows=[
+  'pdf小説ネット発足にあたって','pdf小説ネット(現、タテ書き小説ネット)は2007年、ル',
+  'ビ対応の縦書き小説をインターネット上で配布するという目的の基、',
+  '小説家になろうの子サイトとして誕生しました。ケータイ小説が流',
+  '行し、最近では横書きの書籍も誕生しており、既存書籍の電子出版',
+  'など一部を除きインターネット関連=横書きという考えが定着しよ',
+  'うとしています。そんな中、誰もが簡単にpdf形式の小説を作成、',
+  '公開できるようにしたのがこのpdf小説ネットです。インターネ',
+  'ット発の縦書き小説を思う存分、堪能してください。'
+];
+function quartzPublisherGroups(chars,d,result){
+  if(!webDimensions(d)||!chars.length||result.verifiedPageNumber!==String(result.page-1)||
+    !chars.every(c=>c.w===0&&c.dir[0]>.99&&Math.abs(c.dir[1])<.01))return null;
+  const vg=tracks(chars.filter(c=>c.x<365),'vertical'),hg=tracks(chars.filter(c=>c.x>=365),'horizontal');
+  if(vg.length!==9||hg.length!==4)return null;
+  for(const [i,g] of vg.entries()){
+    const x=i===0?304.81:265.13-(i-1)*22.677,y=i===0?111.33:i===1?111.36:97.36;
+    if(normalizeWebMatter(g.map(c=>c.c).join(''))!==quartzPublisherRows[i]||
+       Math.abs(g[0].y-y)>.3||!g.every(c=>Math.abs(c.size-14)<.2&&Math.abs(c.x-x)<.4&&
+       Math.abs((c.y-y)/14-Math.round((c.y-y)/14))<.04))return null;
+  }
+  const slots=[[425.2,450.71,12],[428.03,462.51,11],[425.2,487.56,12],[425.2,510.24,12]];
+  if(!hg.every((g,i)=>Math.abs(g[0].x-slots[i][0])<.8&&
+    g.every(c=>Math.abs(c.y-slots[i][1])<.8&&Math.abs(c.size-slots[i][2])<.3)))return null;
+  const [detail,link,title,date]=hg.map(g=>normalizeWebMatter(rowText(g)));
+  if(detail!==detailLabel||!sourceURL.test(link)||!title||!issueDate.test(date))return null;
+  return {vg,hg};
+}
+function webMixed(chars,d,result){
+  const v=chars.filter(c=>c.w===1&&Math.abs(c.dir[1])>.9),h=chars.filter(c=>c.w===0&&Math.abs(c.dir[0])>.9);
+  let vg,hg,verifiedTitle='';
+  if(!v.length){
+    const groups=quartzPublisherGroups(chars,d,result);
+    if(!groups)return null;
+    ({vg,hg}=groups);verifiedTitle=rowText(hg[2]);
+  }else{
+    if(!h.length||v.length+h.length!==chars.length||Math.max(...v.map(c=>c.x1))>=Math.min(...h.map(c=>c.x0)))return null;
+    vg=tracks(v,'vertical');hg=tracks(h,'horizontal');if(vg.length!==9)return null;
+    // One extra printed title line is only accepted in its exact slots.
+    const wrapped=hg.length===5&&normalizeWebMatter(rowText(hg[0]))===detailLabel
+      &&sourceURL.test(normalizeWebMatter(rowText(hg[1])))&&issueDate.test(normalizeWebMatter(rowText(hg[4])))
+      &&[2,3].every(i=>hg[i].every(c=>Math.abs(c.y-[470.55,487.56][i-2])<.8&&Math.abs(c.size-12)<.3)
+        &&Math.abs(hg[i][0].x-425.2)<.8);
+    if(hg.length!==4&&!wrapped)return null;
+    if(wrapped)verifiedTitle=rowText(hg[2])+rowText(hg[3]);
+  }
+  const blocks=[];for(const [groups,orientation] of [[vg,'vertical'],[hg,'horizontal']])for(const g of groups){const {text,damage}=groupContent(g,orientation==='horizontal'),avg=g.reduce((s,c)=>s+c.size,0)/g.length;blocks.push({page:result.page,part:'full',orientation,text,box:[min(g,'x'),min(g,'y'),max(g,'x')+avg,max(g,'y')+avg],region:[0,0,d.width,d.height],damage})}const inv=a=>[...compact(a.map(b=>b.text).join(''))].sort().join('');if(inv(blocks)!==inv(result.blocks))return null;return {...result,blocks,orientation:'mixed',webMixed:true,...(verifiedTitle?{webColophonTitle:verifiedTitle}:{})}}
 function webFormat(bs,geom,indent){let out=[];for(let i=0;i<bs.length;i++){const b=bs[i],prev=bs[i-1],s=b.text;const isTitle=b.heading===true;const prevTitle=prev?.heading===true;let join=false;if(prev&&!isTitle&&!prevTitle&&!webStructural(s)&&!webStructural(prev.text)&&b.orientation==='vertical'&&prev.orientation==='vertical'&&b.page-prev.page<=1){const same=b.page===prev.page,near=same?Math.abs(prev.box[0]-b.box[0]-geom.pitch)<1:Math.abs(prev.box[0]-geom.left)<1&&Math.abs(b.box[0]-geom.right)<1;const open=webUnclosed(out.at(-1)?.text||prev.text);const full=prev.box[3]>=geom.bottom-0.8||(open&&prev.box[3]>=geom.bottom-14.8);const atTop=Math.abs(b.box[1]-geom.top)<0.8;const unindented=!b.leading;const explicitContinuation= /^[」』〉》）】、。]|^[ぁぃぅぇぉっゃゅょァィゥェォッャュョー]/u.test(s);const end=prev.text.trimEnd();const repeatedDash=/[―—─]$/u.test(end)&&/^[―—─]/u.test(s);const noBreak=repeatedDash||(webUnclosed(out.at(-1)?.text||prev.text)&&!startsQuote(s))||!webTerminal.test(end)||explicitContinuation||(/[」』]$/u.test(end)&&/^(?:から|まで|より|って|[をがにへとではのもや])/u.test(s));join=near&&full&&atTop&&unindented&&noBreak;}if(join){out.at(-1).text+=s;out.at(-1).endPage=b.page;out.at(-1).source.push(i)}else out.push({page:b.page,endPage:b.page,source:[i],text:s,heading:isTitle,leading:b.leading||''})}return out.map(b=>({...b,text:indent&&!b.heading?b.leading+b.text:b.text}))}
 
 function formatDocumentBase(pages,{indent=true,webProfile=false}={}){const all=pages.flatMap(p=>p.blocks);if(!webProfile)return formatBlocks(all,{indent});const first=pages.findIndex(p=>p.webGrid&&p.blocks[0]?.heading);if(first<0&&!pages.some(p=>p.webMixed))return formatBlocks(all,{indent});let out=[],offset=0,run=[],mode=null;const flush=()=>{if(!run.length)return;const fmt=mode==='web'?webFormat(run,{top:111.36,bottom:531.4,pitch:22.68,left:83.71,right:741.35},indent):mode==='mixed'?run.map((b,i)=>({page:b.page,endPage:b.page,source:[i],text:b.text,heading:false})):formatBlocks(run,{indent});out.push(...fmt.map(b=>({...b,source:b.source.map(i=>i+offset)})));offset+=run.length;run=[]};for(const [i,p] of pages.entries()){if(!p.blocks.length)continue;const m=p.webMixed?'mixed':first>=0&&i>=first&&p.webGrid?'web':'general';if(mode!==m){flush();mode=m}run.push(...p.blocks)}flush();if(compact(out.map(b=>b.text).join(''))!==compact(all.map(b=>b.text).join('')))throw Error('字符保全失败');return out}
@@ -516,6 +558,15 @@ function coverDetails(page){
   const rating='!18禁要素を含みます。本作品は18歳未満の方が閲覧してはいけません!';
   let tail=0;
   if(service==='タテ書き小説ネットbyヒナプロジェクト'||service==='pdf小説ネットbyウメ研究所')tail=2;
+  // This five-line co-branded edition is attested on a centred A4 cover.
+  // Do not infer arbitrary combinations of publisher name and rating.
+  else if(service==='タテ書き小説ネット[r18指定]byヒナプロジェクト'&&rows.length===5
+    &&normalizeWebMatter(rows[2])===rating&&webDimensions(page)
+    &&[[246.61,20],[354.33,12],[453.54,12],[489.88,10],[510.24,12]].every(([y,h],i)=>{
+      const b=page.blocks[i],box=b.box;
+      return b.orientation==='horizontal'&&box?.length===4&&Math.abs(box[1]-y)<.8&&Math.abs(box[3]-box[1]-h)<.4
+        &&(i>=2||Math.abs((box[0]+box[2])/2-page.width/2)<4);
+    }))tail=3;
   else if(((service==='タテ書き小説ネット[x指定]byヒナプロジェクト'||service==='タテ書き小説ネット[r18指定]byナイトランタン')&&normalizeWebMatter(rows.at(-3))===rating)
     ||(normalizeWebMatter(rows.at(-3))==='pdf小説ネット'&&service==='byウメ研究所'))tail=3;
   else return null;
@@ -547,15 +598,22 @@ for(const [site,owner] of [
   ['「ノクターンノベルズ」「ムーンライトノベルズ」「ミッドナイトノベルズ」','ヒナプロジェクト'],
   ['「ノクターンノベルズ」または「ムーンライトノベルズ」','ヒナプロジェクト'],
 ])notices.add('注意事項このpdfファイルは'+site+'で掲載中の小説を「タテ書き小説ネット」のシステムが自動的にpdf化させたものです。この小説の著作権は小説の作者にあります。そのため、作者または'+owner+'に無断でこのpdfファイル及び小説を、引用の範囲を超える形で転載、改変、再配布、販売することを一切禁止致します。小説の紹介や個人用途での印刷および保存はご自由にどうぞ。');
-function noticeFields(page){
+function noticeFields(page,verifiedTitle){
   if(page?.page!==2||page.skipped)return null;
   const bs=page.blocks,rows=bs.map(b=>normalizeWebMatter(b.text));
   const title=rows.findIndex(x=>x==='【小説タイトル】'||x==='【小説名】'),nc=rows.indexOf('【nコード】'),au=rows.indexOf('【作者名】'),end=rows.indexOf('【あらすじ】');
   if(title<1||nc<title+2||nc>title+5||au!==nc+2||end<au+2||end>au+4
     ||!/^n\d{4}[a-z]{1,2}$/u.test(rows[nc+1])||!notices.has(rows.slice(0,title).join(''))
-    ||bs.slice(0,end+1).some(b=>b.heading)||rows.slice(title+1,nc).some(x=>!x||/[【】]/u.test(x))
+    ||bs.slice(0,end+1).some(b=>b.heading)||rows.slice(title+1,nc).some(x=>!x)
     ||rows.slice(au+1,end).some(x=>!x||/[【】]/u.test(x)))return null;
-  return {end:end+1,title:rows.slice(title+1,nc).join('')};
+  const name=rows.slice(title+1,nc).join('');
+  // One actual title may be printed wholly inside corner brackets. Admit
+  // it only if an independently verified cover has that exact title; do
+  // not treat a second metadata label, UI title or arbitrary caption as one.
+  if(/[【】]/u.test(name)&&(nc!==title+2||!/^【[^【】]+】$/u.test(name)||
+    ['【小説タイトル】','【小説名】','【nコード】','【作者名】','【あらすじ】'].includes(name)||
+    typeof verifiedTitle!=='string'||name!==normalizeWebMatter(verifiedTitle)))return null;
+  return {end:end+1,title:name};
 }
 
 function filterWebPdfMatter(pages,verifiedCoverTitle){
@@ -582,7 +640,7 @@ function filterWebPdfMatter(pages,verifiedCoverTitle){
   // a separate, recognized episode heading before dropping whole pages.
   const noticeIndex=pages.findIndex(p=>p.page===2);
   const noticePage=pages[noticeIndex];
-  const fields=noticeFields(noticePage);
+  const fields=noticeFields(noticePage,coverIndex>=0?readWebCover(pages[coverIndex]).title:verifiedCoverTitle);
   const isChapter=p=>{const b=p?.blocks[0];return !!(b?.heading&&(b.titleBold||b.headingEvidence==='quartz-title-grid'))};
   if(fields){
     const next=pages[noticeIndex+1],after=pages[noticeIndex+2];
