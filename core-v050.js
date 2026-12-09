@@ -7,6 +7,18 @@ const semantic=s=>Array.from(s,c=>/[\u2f00-\u2fd5\ufe10-\ufe19\ufe30-\ufe48]/u.t
 const native=c=>c.w===1||Math.abs(c.dir[1])>Math.abs(c.dir[0]);
 export function parseRanges(s,n){const out=new Set();for(const t of s.split(/[,，、\s]+/u).filter(Boolean)){const m=/^(\d+)(?:[-–](\d+))?$/.exec(t);if(!m)throw Error('无效页码范围: '+t);const a=+m[1],b=+(m[2]||m[1]);if(a<1||b<a||b>n)throw Error('页码超出范围: '+t);for(let i=a;i<=b;i++)out.add(i)}return out}
 export function collect(page,threshold=8,captureSpaces=false,unclip=false){const bounds=page.getBounds(),[ox,oy,x1,y1]=bounds,chars=[],lines=[],spaces=[];let current=null,small=0,rubySmall=0,otherSmall=0,order=0;const st=page.toStructuredText(unclip?'preserve-whitespace,clip=no':'preserve-whitespace');try{st.walk({beginLine(_b,w,dir){current={w,dir,chars:[],gap:'',previous:null};lines.push(current)},onChar(c,o,_font,size,q){let bold=false;try{if(captureSpaces&&size>=threshold&&c.trim())bold=!!_font.isBold?.()}finally{_font.destroy()};if(!current)throw Error('Missing line');if(c.trim())current.chars.push({x:o[0]-ox,y:o[1]-oy});if(size<threshold){current.gap='';current.previous=null;small++;if(c.trim()){if(native(current)&&Math.abs(size-7)<.25)rubySmall++;else otherSmall++}return}if(!c.trim()){if(current.previous!==null&&!native(current)&&/^[ \u00a0\u3000]+$/u.test(c))current.gap+=c;if(captureSpaces)spaces.push({c:semantic(c),x:o[0]-ox,y:o[1]-oy,size,w:current.w,dir:current.dir});return}const x0=Math.min(q[0],q[2],q[4],q[6])-ox,x1=Math.max(q[0],q[2],q[4],q[6])-ox,y0=Math.min(q[1],q[3],q[5],q[7])-oy,y1=Math.max(q[1],q[3],q[5],q[7])-oy;chars.push({c:semantic(c),raw:c,x:o[0]-ox,y:o[1]-oy,x0,x1,y0,y1,size,w:current.w,dir:current.dir,order:order++,...(current.gap?{gap:current.gap,previous:current.previous}:{}),...(captureSpaces?{bold}:{})});current.previous=order-1;current.gap=''}})}finally{st.destroy()}let v=0,h=0,a=0;for(const l of lines){let n=l.chars.length;if(!n)continue;if(native(l)){v+=n;continue}if(n<3){a+=n;continue}let x=max(l.chars,'x')-min(l.chars,'x'),y=max(l.chars,'y')-min(l.chars,'y');if(y>x*1.25)v+=n;else if(x>y*1.25)h+=n;else a+=n}return {width:x1-ox,height:y1-oy,chars,small,rubySmall,otherSmall,...(captureSpaces?{spaces}:{}),orientation:h>Math.max(1,v)*2&&h>=a*.25?'horizontal':'vertical'}}
+// This key is scoped to one open document. Compare normalized extraction
+// settings, not EPUB-only metadata or the spelling/order of page ranges.
+export function reviewProcessingKey(s,skip,illustrations){
+  const ordered=ns=>[...ns].sort((a,b)=>a-b);
+  const tags=Object.entries(s.pageTags||{}).filter(([,tag])=>tag!=='body').sort(([a],[b])=>Number(a)-Number(b));
+  return JSON.stringify([Number(s.threshold),s.direction||'auto',s.split||'auto',Number(s.cover||0),
+    ordered(skip),ordered(illustrations),tags,s.indent!==false,s.filterNotes!==false]);
+}
+export function reviewProcessAction(previousKey,nextKey,decisions,discard=false){
+  if(!decisions)return 'process';
+  return previousKey===nextKey?'preserve':discard===true?'process':'confirm-discard';
+}
 // Keep MuPDF's visible word separators only when both sides still occupy the
 // same horizontal output row in their original order. Never infer spaces from
 // distances, cross a line/filtered glyph, or contaminate vertical ruby grids.
