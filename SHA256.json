@@ -1,11 +1,11 @@
 {
   ".nojekyll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
   "LICENSE": "57c8ff33c9c0cfc3ef00e650a1cc910d7ee479a8bc509f6c9209a7c2a11399d6",
-  "app-v050.js": "7a50cc6dba6865941a0407506cf989a3683fa2082c90c404e963710e17e3bb2f",
+  "app-v050.js": "0595a8f7ea25becffdb6430edb62fda82d81b6da00978f1c3e3c3e7c6d4db6e7",
   "cff-repair.mjs": "ffcbd93a248bed09c691abbb6343837baab463daa9aea569628f0593399a1e9d",
-  "core-v050.js": "87a8941f67553448956a2da4f63fdf7164dbd90e069db84564c02f0e2971bb7c",
+  "core-v050.js": "c9e73e56b64bb0e3eea71cbf8dc94a05a2f6f0cbd77d6d43cf37ca361624eff8",
   "epub-v050.js": "7a7b4ce2f55c8fe543069fb84365331e2cc1f0adf587aed198d5d8d6f727e7f3",
-  "index.html": "e2f2f3afceca7a9b6cd2c3c9e50ba4eaf1e7ad276399011b8ca19341ed7c7b4e",
+  "index.html": "3c35de9ccc06be27a8983c2ae62be2b92b70dd33394a08ce86a33842191e219a",
   "source.html": "5b3db27dfa8a729e6effcafccd8d8d7ecddad7d391ff7a7da329ddc746d0638e",
   "type2-outline.mjs": "a387247bf17aa21cf032f21f2dea4b4abbd87b62b65e5b2bf5160cbf6e95be2f",
   "vendor/LICENSE": "57c8ff33c9c0cfc3ef00e650a1cc910d7ee479a8bc509f6c9209a7c2a11399d6",
@@ -17,5 +17,5 @@
   "vendor/mupdf-wasm.wasm": "202c1dc9703cc003d4c14050db2bac937a9151dd79e719ae0cf1741080fbf19e",
   "vendor/mupdf.js": "7e6e17f01aa608d766d10be66835a98931e9c1bace8b4b11d79dcadb53418d94",
   "wasm-loader.mjs": "598318fe876bef5cd3f538c45c4ab6212b8736b69439fd1d4b6c59d067b8f826",
-  "worker-v050.js": "8a14bb7dfa9cc234a260b0b5517e17a4b8a49e6dee9dd78cd1e663b06b348d97"
+  "worker-v050.js": "9b14f3ffc564f43aa29a4235e5ea5467ce3826f41653b82d9dd5b5c511d48f8c"
 }

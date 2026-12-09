@@ -1,5 +1,5 @@
 // NovlinaPDF: geometry-first extraction. no OCR or language guessing.
-export const VERSION='0.5.1-rc1';
+export const VERSION='1.0.0';
 const med=a=>{let b=[...a].sort((x,y)=>x-y);return b.length?(b[Math.floor((b.length-1)/2)]+b[Math.floor(b.length/2)])/2:10};
 const min=(a,k)=>Math.min(...a.map(x=>x[k])),max=(a,k)=>Math.max(...a.map(x=>x[k]));
 export const compact=s=>s.replace(/\s/gu,'');

@@ -6,7 +6,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="color-scheme" content="light dark">
-  <title>NovlinaPDF · PDF 文字层</title>
+  <title>NovlinaPDF v1.0 · PDF 文字工作台</title>
   <style>
     :root {
       color-scheme: light;
@@ -893,10 +893,6 @@
     .export-grid [data-format="epub"] {grid-row:1;height:34px}
     .export-foot {border:0;padding:0;margin-top:10px}
     .studio-main {grid-area:main;min-height:0;min-width:0;display:flex;flex-direction:column;background:var(--bg-window)}
-    .workspace-bar {flex:none;min-height:54px;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 14px;background:var(--bg-surface);border-bottom:1px solid var(--border-hairline)}
-    .workspace-bar strong {display:block;font-size:14px;font-weight:700}
-    .workspace-bar small {display:block;font-size:11px;color:var(--text-secondary)}
-    .workspace-bar .action-btns {flex:none}
     #run {min-width:102px}
     .panes {flex:1;padding:10px;gap:8px;grid-template-columns:repeat(2,minmax(0,1fr));background:var(--bg-window)}
     .pane {border:1px solid var(--border-hairline);border-radius:8px;overflow:hidden;background:var(--bg-surface)}
@@ -961,6 +957,64 @@
       .studio-main {min-height:0}
       .statusbar {height:auto;min-height:24px;padding:4px 8px}
     }
+    /* v1.0: one compact masthead; file selection and processing share a single tab path. */
+    .topbar {height:40px;padding:0 12px;gap:10px}
+    .brand {flex:0 1 auto;gap:7px}
+    .brand-icon {width:25px;height:25px;border-radius:6px}
+    .brand-icon svg {width:17px;height:17px}
+    .brand h1 {font-size:16px;line-height:1.1}
+    .brand-version {padding:1px 5px;border:1px solid var(--border-control);border-radius:4px;font:600 10px/1.4 var(--font-mono);color:var(--accent);background:var(--accent-soft)}
+    .studio-caption {margin-right:auto;border-left:1px solid var(--border-control);padding-left:10px}
+    .topbar-meta {margin-left:auto}
+    .sidebar,.inspector {padding-block:8px}
+    .group {padding-block:11px}
+    .group-title {margin-bottom:7px}
+    .drop {padding:8px;text-align:start;align-items:stretch;gap:4px;border-style:solid;border-inline-start:3px solid var(--accent)}
+    .drop-head {flex-direction:row;justify-content:flex-start;cursor:pointer;color:var(--accent)}
+    .drop-head svg {width:16px;height:16px}
+    .drop:focus-within,.drop.drag {border-color:var(--accent);background:var(--accent-soft)}
+    .drop input[type=file] {margin:0;padding:0;min-height:30px;max-width:100%}
+    .primary-actions {display:flex;gap:5px;margin-top:7px}
+    .primary-actions #run {flex:1;min-width:0}
+    .primary-actions #cancel {flex:none}
+    .workspace-jumps {display:none}
+    .panes {padding:6px;gap:6px}
+    .preview-stage {padding:8px}
+    .preview-stage img {margin:0 auto}
+    .pane-title,.group-title {letter-spacing:.02em}
+    .group-title::before {content:"";width:3px;height:.85em;flex:none;border-radius:2px;background:var(--accent)}
+    .pane-toolbar {background:var(--bg-subtle)}
+    .workspace-jumps a:hover,.statusbar-links a:hover {text-decoration:underline}
+    .pane-toolbar {min-height:37px;padding:4px 8px}
+    .empty-preview {margin:0 auto;flex-direction:row;justify-content:flex-start;text-align:start;align-items:center;padding:12px 6px;gap:10px}
+    .empty-preview strong,.empty-preview span:not(.empty-symbol) {display:block}
+    .empty-symbol {width:33px;height:37px;border-radius:6px}
+    .empty-symbol svg {width:19px;height:19px}
+    #text:empty {align-items:flex-start;justify-content:flex-start;text-align:start;padding-top:16px}
+    #text:empty::before {display:none}
+    :where(a,button,select,input,summary,[tabindex]):focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+    input:focus-visible,select:focus-visible,button:focus-visible,a:focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+    [id$="-work"] {scroll-margin-top:6px}
+    @media(max-width:1099px) {
+      .workspace {grid-template-columns:208px minmax(0,1fr);grid-template-areas:"library main" "inspector inspector"}
+      .inspector {border-top:1px solid var(--border-hairline);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+      .inspector .group+.group {border-top:0}
+      .workspace-jumps {display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}
+      .workspace-jumps a {display:inline-flex;align-items:center;justify-content:center;min-height:32px;padding:0 4px;color:var(--accent);font-weight:600;text-underline-offset:3px}
+    }
+    @media(max-width:760px) {
+      .topbar {height:40px;padding-inline:10px}
+      .workspace {grid-template-columns:minmax(0,1fr);grid-template-areas:"library" "main" "inspector"}
+      .sidebar,.inspector {padding:8px 10px}
+      .inspector {display:block}
+      .inspector .group+.group {border-top:1px solid var(--border-hairline)}
+      .primary-actions button,.workspace-jumps a,.drop input[type=file]::file-selector-button {min-height:44px}
+      .workspace-jumps {gap:8px}
+      .workspace-jumps a {min-width:44px}
+      .panes {min-height:0}
+      .preview-stage:has(img:not([src])),.text-stage:has(#text:empty) {height:auto;min-height:85px;flex:none}
+    }
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important}}
   </style>
 </head>
 <body>
@@ -974,9 +1028,9 @@
           </svg>
         </span>
         <h1>NovlinaPDF</h1>
-        <span class="brand-version">v0.5.1-rc1</span>
+        <span class="brand-version">v1.0</span>
       </div>
-      <div class="studio-caption">PDF 文字层工作区</div>
+      <div class="studio-caption">PDF 文字工作台</div>
       <div class="topbar-meta">
         <span class="badge"><span class="badge-dot" aria-hidden="true"></span>本地处理</span>
       </div>
@@ -990,13 +1044,21 @@
             导入 PDF
           </h2>
           <div class="drop" id="drop">
-            <div class="drop-head">
+            <label class="drop-head" for="file">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-              <span>拖入或选择 PDF 文件</span>
-            </div>
-            <input id="file" type="file" accept="application/pdf,.pdf">
-            <small>仅支持带文字层的 PDF，全程本地解析不上传</small>
+              <span>选择或拖入 PDF</span>
+            </label>
+            <input id="file" type="file" accept="application/pdf,.pdf" aria-describedby="upload-hint">
+            <small id="upload-hint">提取文字层，无需上传。</small>
           </div>
+          <div class="action-btns primary-actions"><button class="primary" id="run" disabled>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                处理整卷
+              </button><button id="cancel" disabled title="停止并释放内存">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg>
+                释放
+              </button></div>
+          <nav class="workspace-jumps" aria-label="工作区快捷导航"><a href="#page-work">原页</a><a href="#text-work">正文</a><a href="#settings-work">参数</a><a href="#export-work">导出</a></nav>
         </section>
         <section class="group"><h2 class="group-title">处理状态</h2>
           <div class="status-box">
@@ -1015,18 +1077,8 @@
       </aside>
 
       <main class="studio-main">
-        <div class="workspace-bar"><div><strong>文档工作区</strong><small>原页与提取正文并排对照</small></div><div class="action-btns">
-              <button id="cancel" disabled title="停止并释放内存">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg>
-                释放
-              </button>
-              <button class="primary" id="run" disabled>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4 20 12 6 20 6 4"/></svg>
-                处理整卷
-              </button>
-</div></div>
         <div class="panes">
-        <section class="pane">
+        <section class="pane" id="page-work" aria-label="原页预览" tabindex="-1">
           <div class="pane-toolbar">
             <div class="pane-title">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
@@ -1053,12 +1105,12 @@
             <img id="image" alt="原页预览">
             <div class="empty-preview" aria-hidden="true">
               <span class="empty-symbol"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></span>
-              <strong>导入 PDF 开始处理</strong><span>拖入文件后自动预览第一页</span>
+              <div><strong>等待原页</strong><span>选择 PDF 后，这里显示第一页。</span></div>
             </div>
           </div>
         </section>
 
-        <section class="pane">
+        <section class="pane" id="text-work" aria-label="正文复核" tabindex="-1">
           <div class="pane-toolbar">
             <div class="pane-title">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="14" y2="18"/></svg>
@@ -1077,7 +1129,7 @@
         </section>
         </div>
       </main>
-      <aside class="inspector" aria-label="处理与导出设置">
+      <aside class="inspector" id="settings-work" aria-label="处理与导出设置" tabindex="-1">
         <section class="group">
           <h2 class="group-title">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
@@ -1132,7 +1184,7 @@
 
 
         </section>
-        <section class="group">
+        <section class="group" id="export-work" aria-label="导出设置" tabindex="-1">
           <h2 class="group-title">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
             导出设置
@@ -1192,6 +1244,6 @@
     <div id="tag-grid"></div>
     <div class="tag-footer"><span id="tag-count"></span><div class="toolbar-controls"><button id="tag-prev">上一组</button><button id="tag-next">下一组</button></div></div>
   </dialog>
-  <script type="module" src="app-v050.js?ui=67"></script>
+  <script type="module" src="app-v050.js?ui=68"></script>
 </body>
 </html>
