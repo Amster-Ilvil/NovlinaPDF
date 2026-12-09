@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {filterChapterNotes,readWebCover} from '../site/core.mjs';
+import {filterChapterNotes,readWebCover,pageExtractionOutcomes} from '../site/core.mjs';
 
 const blocks=(...texts)=>texts.map(text=>({text}));
 const heading=text=>({text,heading:true,titleBold:true});
@@ -108,3 +108,39 @@ for(const at of [1,2,3,4,5]){
 }
 assert.equal(filterChapterNotes([colophon],settings).pages[0],colophon);
 console.log('PASS: preserve inserted or replaced imprint/body text, wrong title and N-code, and uncorroborated bibliography');
+
+// An excerpt retaining only the signed last page must not look like a
+// whole-book manual exclusion. Turning the template filter off recovers it.
+{
+ const tagged=p=>({...p,blocks:[],skipped:true});
+ const excerpt=pages.map((p,i)=>i===pages.length-1?p:tagged(p));
+ const on=filterChapterNotes(excerpt,{...settings,verifiedCoverTitle:readWebCover(cover).title}).pages;
+ assert.ok(on.at(-1).webMatterFiltered);
+ assert.deepEqual(pageExtractionOutcomes(on),{taggedOrExcluded:6,autoFiltered:1,emptyReasons:{'filtered-matter':1}});
+ assert.deepEqual(pageExtractionOutcomes(excerpt),{taggedOrExcluded:6,autoFiltered:0,emptyReasons:{}});
+ assert.deepEqual(pageExtractionOutcomes(excerpt.map(tagged)),{taggedOrExcluded:7,autoFiltered:0,emptyReasons:{}});
+ assert.deepEqual(pageExtractionOutcomes([{blocks:blocks('kept'),webMatterFiltered:true},
+  {blocks:[],skipped:true,noteFiltered:true},{blocks:[],noBodyReason:'image-no-text'}]),
+  {taggedOrExcluded:0,autoFiltered:1,emptyReasons:{'filtered-matter':1,'image-no-text':1}});
+ console.log('PASS: signed last-page excerpt distinguishes eligible filtered matter, explicit exclusions, partial notices and image pages');
+}
+
+// Original bibliographic punctuation is never rewritten. An old fixed notice
+// can use the wave dash where both independent sources use the tilde.
+{
+ const title='Sample~One【Arc~Two】',wave=title.replaceAll('~','〜'),author='Example Author',ncode='N4562O';
+ const c={...cover,blocks:blocks(title,author,'ＰＤＦ小説ネット','Ｂyウメ研究所','http://pdfnovels.net/')};
+ const p={page:2,blocks:blocks('注意事項このpdfファイルは小説サイト「小説家になろう」で掲載中の小説を、「pdf小説ネット」の変換システムが自動的にpdf化したものです。この小説の著作権は作者にあり、作者または「小説家になろう」および「pdf小説ネット」を運営するウメ研究所に無断でこのpdfファイルおよび小説を引用を超える範囲で転載、改変、再配布、販売することを一切禁止します。小説の紹介や個人用途での印刷および個人用途での保存はご自由にどうぞ。', '【小説名】',wave,'【Ｎコード】',ncode,'【作者名】',author,'【あらすじ】','first〜part','second~part','third','fourth')};
+ const next={page:3,blocks:[heading('A genuine chapter'),...blocks('body')]};
+ const last={...colophon,blocks:colophon.blocks.map((b,i)=>i===4?{text:title}:b)};
+ const read=(front=c,metadata=p,back=last)=>filterChapterNotes([front,metadata,next,back],settings).pages;
+ const fixed=read();assert.deepEqual(fixed[1].blocks,p.blocks.slice(8));assert.deepEqual(fixed[2],next);
+ assert.deepEqual(fixed[0].blocks,c.blocks.slice(0,2));assert.equal(p.blocks[2].text,wave);
+ const mod=(src,i,value)=>({...src,blocks:src.blocks.map((b,j)=>j===i?{text:value}:b)});
+ for(const [front,meta,back] of [[c,mod(p,2,'Sample〜One【Arc〜Ten】'),last],[c,mod(p,2,'Sample〜〜One【ArcTwo】'),last],
+  [c,mod(p,6,'Other'),last],[c,mod(p,4,'N1234Z'),last],[c,mod(p,0,'unverified notice'),last],
+  [c,p,mod(last,4,wave)],[c,p,{...last,blocks:[],skipped:true}],[{...c,blocks:[],skipped:true},p,last]]){
+  assert.deepEqual(read(front,meta,back)[1].blocks,meta.blocks);
+ }
+ console.log('PASS: signed same-position wave variant requires cover/author/colophon/code; preserves all synopsis paragraphs and original glyphs');
+}

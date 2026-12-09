@@ -570,7 +570,7 @@ export function formatDocument(pages,options={}){
 
 // The supported PDF template emits author notes as explicit, bold episode headings on separate
 // physical pages. Never infer notes from prose or delete a bare chapter title.
-export function filterChapterNotes(pages,{enabled=true,webProfile=false,verifiedCoverTitle=null}={}){
+export function filterChapterNotes(pages,{enabled=true,webProfile=false,verifiedCoverTitle=null,verifiedCoverAuthor=null}={}){
   const records=[];
   if(!enabled||!webProfile)return {pages,records};
   const normalize=s=>compact(String(s||'').normalize('NFKC'));
@@ -654,7 +654,7 @@ export function filterChapterNotes(pages,{enabled=true,webProfile=false,verified
     for(let j=i;j<=end;j++)out[j]={...pages[j],skipped:true,noteFiltered:true,blocks:[]};
     i=end;
   }
-  const webMatter=filterWebPdfMatter(out,verifiedCoverTitle);
+  const webMatter=filterWebPdfMatter(out,verifiedCoverTitle,verifiedCoverAuthor);
   return {pages:webMatter.pages,records:[...records,...webMatter.records]};
 }
 
@@ -711,7 +711,16 @@ for(const [site,owner] of [
   ['「ノクターンノベルズ」「ムーンライトノベルズ」「ミッドナイトノベルズ」','ヒナプロジェクト'],
   ['「ノクターンノベルズ」または「ムーンライトノベルズ」','ヒナプロジェクト'],
 ])notices.add('注意事項このpdfファイルは'+site+'で掲載中の小説を「タテ書き小説ネット」のシステムが自動的にpdf化させたものです。この小説の著作権は小説の作者にあります。そのため、作者または'+owner+'に無断でこのpdfファイル及び小説を、引用の範囲を超える形で転載、改変、再配布、販売することを一切禁止致します。小説の紹介や個人用途での印刷および保存はご自由にどうぞ。');
-function noticeFields(page,verifiedTitle){
+// Fold a wave glyph ONLY when comparing the bibliographic slot of an
+// attested old notice. No fuzzy match or replacement in the source text.
+function signedWaveVariant(title,coverTitle,author,coverAuthor,ncode,last){
+  if(!coverTitle||!coverAuthor||author!==normalizeWebMatter(coverAuthor)||
+    title.replace(/〜/gu,'~')!==coverTitle.replace(/〜/gu,'~')||!last||last.page<=2||last.skipped||last.blocks.some(b=>b.heading))return false;
+  const rows=last.blocks.map(b=>normalizeWebMatter(b.text)),k=rows.indexOf(detailLabel),url=rows[k+1]||'';
+  return k>0&&rows.length===k+4&&publisherImprints.has(rows.slice(0,k).join(''))&&
+    sourceURL.test(url)&&url.replace(/\/$/u,'').split('/').at(-1)===ncode&&rows[k+2]===coverTitle&&issueDate.test(rows[k+3]);
+}
+function noticeFields(page,verifiedTitle,verifiedAuthor,last){
   if(page?.page!==2||page.skipped)return null;
   const bs=page.blocks,rows=bs.map(b=>normalizeWebMatter(b.text));
   const title=rows.findIndex(x=>x==='【小説タイトル】'||x==='【小説名】'),nc=rows.indexOf('【nコード】'),au=rows.indexOf('【作者名】'),end=rows.indexOf('【あらすじ】');
@@ -723,13 +732,20 @@ function noticeFields(page,verifiedTitle){
   // An attested one-row title can be bracketed, or end in a single bracketed
   // subtitle. Both need an exact independent cover match. Nested groups and
   // metadata tags are not titles, even inside a corroborated-looking string.
-  if(/[【】]/u.test(name)&&(nc!==title+2||!/^[^【】]*【[^【】]+】$/u.test(name)||
-    /【(?:小説タイトル|小説名|nコード|作者名|あらすじ)】/u.test(name)||
-    typeof verifiedTitle!=='string'||name!==normalizeWebMatter(verifiedTitle)))return null;
-  return {end:end+1,title:name,ncode:rows[nc+1]};
+  let prefixOnly=false;
+  if(/[【】]/u.test(name)){
+    if(nc!==title+2||!/^[^【】]*【[^【】]+】$/u.test(name)||
+      /【(?:小説タイトル|小説名|nコード|作者名|あらすじ)】/u.test(name)||typeof verifiedTitle!=='string')return null;
+    const coverTitle=normalizeWebMatter(verifiedTitle);
+    if(name!==coverTitle){
+      if(rows.slice(0,title).join('')!==oldNotice||!signedWaveVariant(name,coverTitle,rows.slice(au+1,end).join(''),verifiedAuthor,rows[nc+1],last))return null;
+      prefixOnly=true; // title identity does not identify synopsis/episode boundaries
+    }
+  }
+  return {end:end+1,title:name,ncode:rows[nc+1],prefixOnly};
 }
 
-function filterWebPdfMatter(pages,verifiedCoverTitle){
+function filterWebPdfMatter(pages,verifiedCoverTitle,verifiedCoverAuthor){
   const out=pages.slice(),records=[];
   const remove=(indexes,firstBlock,kind,reason)=>{
     const removed=[];
@@ -753,7 +769,8 @@ function filterWebPdfMatter(pages,verifiedCoverTitle){
   // a separate, recognized episode heading before dropping whole pages.
   const noticeIndex=pages.findIndex(p=>p.page===2);
   const noticePage=pages[noticeIndex];
-  const fields=noticeFields(noticePage,coverIndex>=0?readWebCover(pages[coverIndex]).title:verifiedCoverTitle);
+  const cover=coverIndex>=0?readWebCover(pages[coverIndex]):null;
+  const fields=noticeFields(noticePage,cover?.title??verifiedCoverTitle,cover?.author??verifiedCoverAuthor,pages.at(-1));
   const isChapter=p=>{const b=p?.blocks[0];return !!(b?.heading&&(b.titleBold||b.headingEvidence==='quartz-title-grid'))};
   if(fields){
     const next=pages[noticeIndex+1],after=pages[noticeIndex+2];
@@ -761,7 +778,7 @@ function filterWebPdfMatter(pages,verifiedCoverTitle){
     // pages are still a synopsis. Even if they use the template's grid and
     // page numbers, they may be an entire short story. Never consume them.
     const boundary=next?.page===3&&(isChapter(next)||(next.noteFiltered&&after?.page===4&&isChapter(after)));
-    if(boundary&&!noticePage.blocks.slice(fields.end).some(b=>b.heading||b.titleBold))
+    if(boundary&&!fields.prefixOnly&&!noticePage.blocks.slice(fields.end).some(b=>b.heading||b.titleBold))
       remove([noticeIndex],0,'web-front-matter','verified-pdfnovels-notice');
     else{
       const kept=noticePage.blocks.slice(fields.end),removed=noticePage.blocks.slice(0,fields.end);
@@ -816,4 +833,20 @@ export function findRepeatedBundles(blocks){
     }
   }
   return hits;
+}
+
+// Filtering a signed notice marks its page 'skipped' to prevent cross-page
+// joins. That internal flag does NOT say the reader excluded the page.
+export function pageExtractionOutcomes(pages){
+  let taggedOrExcluded=0,autoFiltered=0;
+  const emptyReasons={};
+  for(const p of pages){
+    if(p.blocks.length)continue; // a partial notice with surviving text is a body page
+    const filtered=!!(p.noteFiltered||p.webMatterFiltered);
+    if(p.skipped&&!filtered){taggedOrExcluded++;continue}
+    if(filtered&&p.skipped)autoFiltered++;
+    const reason=filtered?'filtered-matter':(p.noBodyReason||'no-retained-text');
+    emptyReasons[reason]=(emptyReasons[reason]||0)+1;
+  }
+  return {taggedOrExcluded,autoFiltered,emptyReasons};
 }

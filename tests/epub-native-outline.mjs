@@ -49,3 +49,12 @@ test('Skipped pages and a physical page already spanned by a preceding paragraph
  assert.deepEqual(out.items.map(x=>x[0]),['正文','local &amp; valid']);
  assert.doesNotMatch(out.read('s0.xhtml'),/source-page-[23]/);
 });
+test('Noncontiguous and tail-only excerpts preserve original page IDs, not positions in the excerpt',async()=>{
+ const d=pdf();let outline;try{outline=localPageOutline(d)}finally{d.destroy()}
+ for (const pages of [[2,4],[3,4],[4]]){
+   const parts=pages.map(page=>({page,text:'neutral excerpt '+page}));
+   const out=await book(parts,{outline});
+   assert.deepEqual(out.items,[['正文','s0.xhtml'],...pages.map(p=>['Marker '+p,'s0.xhtml#source-page-'+p])]);
+   for(const p of pages)assert.match(out.read('s0.xhtml'),new RegExp('<p id="source-page-'+p+'">neutral excerpt '+p+'</p>'));
+ }
+});
