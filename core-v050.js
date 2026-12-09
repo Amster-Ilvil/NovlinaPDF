@@ -59,7 +59,23 @@ function footer(chars,w,h,profile=false,no=0){
       const smaller=Math.min(area(a),area(b));
       if(canonical&&smaller>0&&row.every(c=>c.size>=10&&c.size<=16)&&Math.abs(a.x-b.x)<2&&Math.abs(a.y-b.y)<2&&overlap/smaller>=.85)exact=true;
     }
-    if(known?!exact:!isolated){suspectPageNumber=text;if(templateRow)suspectRows.push(row);continue}
+    if(profile&&!known){
+      // Within a recognized publication leave its pre-existing off-size
+      // fallback unchanged; document-level corroboration is for generic PDFs.
+      if(isolated)for(const c of row)remove.add(c.order);else suspectPageNumber=text;
+      continue;
+    }
+    if(!profile){
+      // Position alone cannot distinguish a date, value or section number
+      // from a folio. Keep it in the page cache until other pages corroborate it.
+      suspectPageNumber=text;
+      if(isolated){
+        const top=min(row,'y0'),left=min(row,'x0')-size/2,right=max(row,'x1')+size/2,ids=new Set(row.map(c=>c.order));
+        if(chars.every(c=>ids.has(c.order)||c.y1<top-size*(c.x0<right&&c.x1>left?1:.7)))suspectRows.push(row);
+      }
+      continue;
+    }
+    if(!exact){suspectPageNumber=text;if(templateRow)suspectRows.push(row);continue}
     for(const c of row)remove.add(c.order);
     if(exact)verifiedPageNumber=String(no-1);
   }
@@ -67,10 +83,66 @@ function footer(chars,w,h,profile=false,no=0){
 }
 export function splitY(chars,w,h,mode='auto'){if(mode==='off')return null;const fallback=mode==='force'?h/2:null;if(chars.length<80)return fallback;const intervals=chars.map(c=>[c.y0,c.y1]).sort((a,b)=>a[0]-b[0]),occupied=[];for(const [a,b] of intervals){const last=occupied.at(-1);if(last&&a<=last[1])last[1]=Math.max(last[1],b);else occupied.push([a,b])}const gaps=[],minGap=Math.max(6,med(chars.map(c=>c.size))*.72);for(let i=1;i<occupied.length;i++){const a=occupied[i-1][1],b=occupied[i][0],mid=(a+b)/2;if(b-a>=minGap&&mid/h>=.42&&mid/h<=.58)gaps.push({gap:b-a,mid})}gaps.sort((a,b)=>b.gap-a.gap||Math.abs(a.mid/h-.5)-Math.abs(b.mid/h-.5));if(!gaps.length)return fallback;const y=gaps[0].mid,t=chars.filter(c=>c.y<y),b=chars.filter(c=>c.y>=y),n=Math.max(40,Math.floor(chars.length*.18));if(Math.min(t.length,b.length)<n||Math.min(t.length,b.length)/Math.max(t.length,b.length)<.35)return fallback;const overlap=Math.max(0,Math.min(max(t,'x1'),max(b,'x1'))-Math.max(min(t,'x0'),min(b,'x0')));if(overlap/Math.max(1,Math.min(max(t,'x1')-min(t,'x0'),max(b,'x1')-min(b,'x0')))<.55||Math.min(max(t,'y1')-min(t,'y0'),max(b,'y1')-min(b,'y0'))<h*.18)return fallback;return y}
 export function tracks(chars,orientation){if(!chars.length)return [];const v=orientation==='vertical',axis=v?'x':'y',inline=v?'y':'x',tol=Math.max(.75,Math.min(med(chars.map(c=>c.size))*.42,4.4,5)),clusters=[];const sorted=[...chars].sort((a,b)=>(v?-1:1)*(a[axis]-b[axis])||a[inline]-b[inline]||a.order-b.order);for(const c of sorted){let best=null,dist=tol+1;for(const g of clusters){const d=Math.abs(g.center-c[axis]);if(d<=tol&&d<dist){best=g;dist=d}}if(!best)clusters.push({center:c[axis],chars:[c]});else{best.chars.push(c);const n=best.chars.length;best.center=(best.chars[Math.floor((n-1)/2)][axis]+best.chars[Math.floor(n/2)][axis])/2}}clusters.sort((a,b)=>(v?-1:1)*(a.center-b.center));return clusters.map(g=>g.chars.sort((a,b)=>v?(Math.round(a.y*100)-Math.round(b.y*100)||Number(native(b))-Number(native(a))||a.y-b.y||a.order-b.order):(a.x-b.x||a.order-b.order)))}
+// In some typeset PDFs the two horizontal exclamation marks following a
+// vertical fullwidth Latin glyph share its cell. Their baseline is about
+// 0.05pt above the native glyph: sorting by Y alone rotates the group.
+// Work on the already isolated generic column, never across its neighbors.
+function orderGenericCell(g){
+  if(g.length<3||!g.some(c=>c.w===0&&c.c==='!'))return g;
+  for(let i=0;i+2<g.length;i++){
+    const three=g.slice(i,i+3),letter=three.find(c=>c.w===1&&c.dir[1]>.99&&/^[Ａ-Ｚａ-ｚ]$/u.test(c.c));
+    if(!letter)continue;
+    const marks=three.filter(c=>c.w===0&&c.dir[0]>.99&&c.c==='!').sort((a,b)=>a.x-b.x);
+    if(marks.length!==2)continue;
+    const [a,b]=marks,z=letter.size,tol=Math.min(.15,z*.02);
+    if(!(z>0)||three.some(c=>Math.abs(c.size-z)>.1||Math.abs(c.y-letter.y)>tol)||
+       [g[i-1],g[i+3]].some(c=>c&&Math.abs(c.y-letter.y)<=tol))continue;
+    if(a.x<=letter.x+.05*z||b.x-a.x<.15*z||b.x-a.x>.5*z||
+       a.x0<letter.x0||b.x1>letter.x1+.04*z||Math.abs(b.x0-a.x1)>.07*z||
+       Math.abs((a.x0+b.x1-letter.x0-letter.x1)/2)>.08*z)continue;
+    g[i]=letter;g[i+1]=a;g[i+2]=b;i+=2;
+  }
+  return g;
+}
 export function extractPage(page,no,{threshold=8,direction='auto',split='auto',webProfile=false,webTail=false}={}){const d=collect(page,threshold,webProfile);if(webProfile&&direction==='auto'&&split==='auto'){restoreQuartzGrid(d);snapWebNarrowGlyphs(d)}const header=legacyHeader(d,webProfile,no),[chars,removed,verifiedPageNumber,suspectPageNumber,suspectRows]=footer(d.chars,d.width,d.height,webProfile,no),y=d.quartzGrid?null:splitY(chars,d.width,d.height,split),orientation=direction!=='auto'?direction:
     // A long verified horizontal running title can outweigh an otherwise
     // entirely native-vertical page in the original orientation vote.
-    webProfile?.legacy&&header&&verifiedPageNumber&&chars.length&&chars.every(c=>c.w===1&&Math.abs(c.dir[1])>.9)?'vertical':d.orientation,regions=y===null?[[0,d.quartzGrid?Math.max(d.height+14,max(chars,'y')+.1):d.height,'full']]:[[0,y,'top'],[y,d.height,'bottom']],blocks=[];let dropped=0;for(const [a,b,part] of regions){const rr=chars.filter(c=>c.y>=a&&c.y<b),separate=orientation==='vertical'?suspectRows.filter(row=>row.every(c=>c.y>=a&&c.y<b)):[],separateIds=new Set(separate.flatMap(row=>row.map(c=>c.order)));for(const g of [...tracks(rr.filter(c=>!separateIds.has(c.order)),orientation),...separate]){const blockOrientation=separate.includes(g)?'horizontal':orientation;const {text,damage}=groupContent(g,blockOrientation==='horizontal'),mx=g.reduce((s,c)=>s+c.x,0)/g.length,my=g.reduce((s,c)=>s+c.y-a,0)/g.length;if(!webProfile&&y!==null&&g.every(c=>!native(c))&&/^[0-9]{1,4}$/.test(text)&&my>(b-a)*.88&&Math.abs(mx-d.width/2)<=d.width*.16&&!rr.some(c=>!g.includes(c)&&Math.abs(c.y-g[0].y)<=Math.max(.75,g[0].size*.25))){dropped+=g.length;continue}if(!text)continue;const avg=g.reduce((s,c)=>s+c.size,0)/g.length;blocks.push({page:no,part,orientation:blockOrientation,text,box:[min(g,'x'),min(g,'y'),max(g,'x')+avg,max(g,'y')+avg],region:[0,a,d.width,b],...(webProfile?{titleBold:g.every(c=>c.bold===true)}:{}),damage})}}const result={page:no,width:d.width,height:d.height,orientation,small:d.small,rubySmall:d.rubySmall,otherSmall:d.otherSmall,footer:removed+dropped,verifiedPageNumber,suspectPageNumber,header,split:y,blocks,...(d.quartzGrid?{quartzGrid:true}:{})};if(webProfile&&direction==='auto'&&split==='auto'&&webDimensions(d)){if(webTail){const mixed=webMixed(chars,d,result);if(mixed)return mixed}if(orientation==='vertical'&&y===null)webSpaces(result,d);if(result.webGrid||result.blocks[0]?.heading)recoverOverflowTitle(page,result,d,threshold)}return result}
+    webProfile?.legacy&&header&&verifiedPageNumber&&chars.length&&chars.every(c=>c.w===1&&Math.abs(c.dir[1])>.9)?'vertical':d.orientation,regions=y===null?[[0,d.quartzGrid?Math.max(d.height+14,max(chars,'y')+.1):d.height,'full']]:[[0,y,'top'],[y,d.height,'bottom']],blocks=[];for(const [a,b,part] of regions){const rr=chars.filter(c=>c.y>=a&&c.y<b),separate=orientation==='vertical'?suspectRows.filter(row=>row.every(c=>c.y>=a&&c.y<b)):[],separateIds=new Set(separate.flatMap(row=>row.map(c=>c.order)));for(const g of [...tracks(rr.filter(c=>!separateIds.has(c.order)),orientation),...separate]){const blockOrientation=separate.includes(g)?'horizontal':orientation;if(!webProfile&&blockOrientation==='vertical')orderGenericCell(g);const {text,damage}=groupContent(g,blockOrientation==='horizontal');if(!text)continue;const avg=g.reduce((s,c)=>s+c.size,0)/g.length;blocks.push({page:no,part,orientation:blockOrientation,text,box:[min(g,'x'),min(g,'y'),max(g,'x')+avg,max(g,'y')+avg],region:[0,a,d.width,b],...(webProfile?{titleBold:g.every(c=>c.bold===true)}:{}),damage})}}const result={page:no,width:d.width,height:d.height,orientation,small:d.small,rubySmall:d.rubySmall,otherSmall:d.otherSmall,footer:removed,verifiedPageNumber,suspectPageNumber,header,split:y,blocks,...(d.quartzGrid?{quartzGrid:true}:{})};if(!webProfile&&suspectRows.length===1){
+  const row=suspectRows[0],last=blocks.at(-1),size=med(row.map(c=>c.size));
+  if(last?.text===rowText(row)&&last.orientation==='horizontal'&&Math.abs(last.box[1]-min(row,'y'))<.05&&
+    last.text===String(Number(last.text))&&Number(last.text)>0&&blocks.slice(0,-1).some(b=>/[^\s\d]/u.test(b.text))){
+    result.genericFolio={number:Number(last.text),x:(min(row,'x0')+max(row,'x1'))/2,y:min(row,'y'),size};
+  }
+}if(webProfile&&direction==='auto'&&split==='auto'&&webDimensions(d)){if(webTail){const mixed=webMixed(chars,d,result);if(mixed)return mixed}if(orientation==='vertical'&&y===null)webSpaces(result,d);if(result.webGrid||result.blocks[0]?.heading)recoverOverflowTitle(page,result,d,threshold)}return result}
+// Confirm a repeated physical-footer sequence without mutating cached or
+// user-excluded pages. One genuinely empty page (e.g. plate) may interrupt
+// printing but the physical-page offset and typography must continue exactly.
+export function confirmGenericFolios(pages){
+  const out=pages.slice();let run=[];
+  function flush(){
+    if(run.length>=3)for(const i of run){
+      const p=pages[i],b=p.blocks.at(-1);
+      out[i]={...p,blocks:p.blocks.slice(0,-1),footer:p.footer+b.text.length,
+        suspectPageNumber:null,verifiedPageNumber:b.text};
+    }
+    run=[];
+  }
+  for(let i=0;i<pages.length;i++){
+    const p=pages[i],f=p.genericFolio;
+    if(!f||p.skipped||f.number>p.page||p.page-f.number>32){
+      if((p.skipped&&!p.pureIllustration)||p.blocks.length)flush();
+      continue;
+    }
+    const previous=pages[run.at(-1)],anchor=pages[run[0]];
+    if(previous&&(!(p.page>previous.page&&p.page-previous.page<=2)||
+      p.page-f.number!==anchor.page-anchor.genericFolio.number||
+      Math.abs(anchor.width-p.width)>1||Math.abs(anchor.height-p.height)>1||
+      Math.abs(anchor.genericFolio.size-f.size)>.35||Math.abs(anchor.genericFolio.y-f.y)>1||
+      Math.abs(anchor.genericFolio.x-f.x)>Math.max(2,f.size*.45)))flush();
+    run.push(i);
+  }
+  flush();return out;
+}
 // Generic layouts use the same exact standalone title for both paragraph
 // boundaries and the heading flag shared by the reader, TXT ZIP and EPUB.
 const chapterHeading=s=>/^(?:第[一二三四五六七八九十百千〇零0-9０-９]+[章話節巻回幕篇編]|序章|終章|プロローグ|エピローグ)$/u.test(s);
