@@ -35,16 +35,30 @@ function footer(chars,w,h,profile=false,no=0){
     const isolated=!chars.some(c=>native(c)&&c.y0<max(row,'y1')&&c.y1>min(row,'y0')&&c.x0<max(row,'x1')+size*.5&&c.x1>min(row,'x0')-size*.5);
     const known=!!profile&&webDimensions({width:w,height:h});
     const templateRow=known&&row.every(c=>Math.abs(c.y-538.58)<.3&&Math.abs(c.size-12)<.2&&c.x>=385&&c.x<=465);
-    const exact=templateRow&&no>1&&text===String(no-1);
+    let exact=templateRow&&no>1&&text===String(no-1);
+    // One expected single-digit footer may have been reprinted at a
+    // different point size. Require both boxes to cover the same ink
+    // location, an exact original template digit, and no touching body.
+    if(!exact&&known&&isolated&&no>=2&&no<=10&&row.length===2&&row.every(c=>c.c===String(no-1))){
+      const [a,b]=row;
+      const canonical=row.some(c=>Math.abs(c.y-538.58)<.3&&Math.abs(c.size-12)<.2&&c.x>=385&&c.x<=465);
+      const area=c=>(c.x1-c.x0)*(c.y1-c.y0);
+      const overlap=Math.max(0,Math.min(a.x1,b.x1)-Math.max(a.x0,b.x0))*Math.max(0,Math.min(a.y1,b.y1)-Math.max(a.y0,b.y0));
+      const smaller=Math.min(area(a),area(b));
+      if(canonical&&smaller>0&&row.every(c=>c.size>=10&&c.size<=16)&&Math.abs(a.x-b.x)<2&&Math.abs(a.y-b.y)<2&&overlap/smaller>=.85)exact=true;
+    }
     if(known?!exact:!isolated){suspectPageNumber=text;if(templateRow)suspectRows.push(row);continue}
     for(const c of row)remove.add(c.order);
-    if(exact)verifiedPageNumber=text;
+    if(exact)verifiedPageNumber=String(no-1);
   }
   return [chars.filter(c=>!remove.has(c.order)),remove.size,verifiedPageNumber,suspectPageNumber,suspectRows];
 }
 export function splitY(chars,w,h,mode='auto'){if(mode==='off')return null;const fallback=mode==='force'?h/2:null;if(chars.length<80)return fallback;const intervals=chars.map(c=>[c.y0,c.y1]).sort((a,b)=>a[0]-b[0]),occupied=[];for(const [a,b] of intervals){const last=occupied.at(-1);if(last&&a<=last[1])last[1]=Math.max(last[1],b);else occupied.push([a,b])}const gaps=[],minGap=Math.max(6,med(chars.map(c=>c.size))*.72);for(let i=1;i<occupied.length;i++){const a=occupied[i-1][1],b=occupied[i][0],mid=(a+b)/2;if(b-a>=minGap&&mid/h>=.42&&mid/h<=.58)gaps.push({gap:b-a,mid})}gaps.sort((a,b)=>b.gap-a.gap||Math.abs(a.mid/h-.5)-Math.abs(b.mid/h-.5));if(!gaps.length)return fallback;const y=gaps[0].mid,t=chars.filter(c=>c.y<y),b=chars.filter(c=>c.y>=y),n=Math.max(40,Math.floor(chars.length*.18));if(Math.min(t.length,b.length)<n||Math.min(t.length,b.length)/Math.max(t.length,b.length)<.35)return fallback;const overlap=Math.max(0,Math.min(max(t,'x1'),max(b,'x1'))-Math.max(min(t,'x0'),min(b,'x0')));if(overlap/Math.max(1,Math.min(max(t,'x1')-min(t,'x0'),max(b,'x1')-min(b,'x0')))<.55||Math.min(max(t,'y1')-min(t,'y0'),max(b,'y1')-min(b,'y0'))<h*.18)return fallback;return y}
 export function tracks(chars,orientation){if(!chars.length)return [];const v=orientation==='vertical',axis=v?'x':'y',inline=v?'y':'x',tol=Math.max(.75,Math.min(med(chars.map(c=>c.size))*.42,4.4,5)),clusters=[];const sorted=[...chars].sort((a,b)=>(v?-1:1)*(a[axis]-b[axis])||a[inline]-b[inline]||a.order-b.order);for(const c of sorted){let best=null,dist=tol+1;for(const g of clusters){const d=Math.abs(g.center-c[axis]);if(d<=tol&&d<dist){best=g;dist=d}}if(!best)clusters.push({center:c[axis],chars:[c]});else{best.chars.push(c);const n=best.chars.length;best.center=(best.chars[Math.floor((n-1)/2)][axis]+best.chars[Math.floor(n/2)][axis])/2}}clusters.sort((a,b)=>(v?-1:1)*(a.center-b.center));return clusters.map(g=>g.chars.sort((a,b)=>v?(Math.round(a.y*100)-Math.round(b.y*100)||Number(native(b))-Number(native(a))||a.y-b.y||a.order-b.order):(a.x-b.x||a.order-b.order)))}
-export function extractPage(page,no,{threshold=8,direction='auto',split='auto',webProfile=false,webTail=false}={}){const d=collect(page,threshold,webProfile);if(webProfile&&direction==='auto'&&split==='auto'){restoreQuartzGrid(d);snapWebNarrowGlyphs(d)}const header=legacyHeader(d,webProfile,no),[chars,removed,verifiedPageNumber,suspectPageNumber,suspectRows]=footer(d.chars,d.width,d.height,webProfile,no),y=d.quartzGrid?null:splitY(chars,d.width,d.height,split),orientation=direction==='auto'?d.orientation:direction,regions=y===null?[[0,d.quartzGrid?Math.max(d.height+14,max(chars,'y')+.1):d.height,'full']]:[[0,y,'top'],[y,d.height,'bottom']],blocks=[];let dropped=0;for(const [a,b,part] of regions){const rr=chars.filter(c=>c.y>=a&&c.y<b),separate=orientation==='vertical'?suspectRows.filter(row=>row.every(c=>c.y>=a&&c.y<b)):[],separateIds=new Set(separate.flatMap(row=>row.map(c=>c.order)));for(const g of [...tracks(rr.filter(c=>!separateIds.has(c.order)),orientation),...separate]){const blockOrientation=separate.includes(g)?'horizontal':orientation;const {text,damage}=groupContent(g,blockOrientation==='horizontal'),mx=g.reduce((s,c)=>s+c.x,0)/g.length,my=g.reduce((s,c)=>s+c.y-a,0)/g.length;if(!webProfile&&y!==null&&g.every(c=>!native(c))&&/^[0-9]{1,4}$/.test(text)&&my>(b-a)*.88&&Math.abs(mx-d.width/2)<=d.width*.16&&!rr.some(c=>!g.includes(c)&&Math.abs(c.y-g[0].y)<=Math.max(.75,g[0].size*.25))){dropped+=g.length;continue}if(!text)continue;const avg=g.reduce((s,c)=>s+c.size,0)/g.length;blocks.push({page:no,part,orientation:blockOrientation,text,box:[min(g,'x'),min(g,'y'),max(g,'x')+avg,max(g,'y')+avg],region:[0,a,d.width,b],...(webProfile?{titleBold:g.every(c=>c.bold===true)}:{}),damage})}}const result={page:no,width:d.width,height:d.height,orientation,small:d.small,rubySmall:d.rubySmall,otherSmall:d.otherSmall,footer:removed+dropped,verifiedPageNumber,suspectPageNumber,header,split:y,blocks,...(d.quartzGrid?{quartzGrid:true}:{})};if(webProfile&&direction==='auto'&&split==='auto'&&webDimensions(d)){if(webTail){const mixed=webMixed(chars,d,result);if(mixed)return mixed}if(orientation==='vertical'&&y===null)webSpaces(result,d);if(result.webGrid||result.blocks[0]?.heading)recoverOverflowTitle(page,result,d,threshold)}return result}
+export function extractPage(page,no,{threshold=8,direction='auto',split='auto',webProfile=false,webTail=false}={}){const d=collect(page,threshold,webProfile);if(webProfile&&direction==='auto'&&split==='auto'){restoreQuartzGrid(d);snapWebNarrowGlyphs(d)}const header=legacyHeader(d,webProfile,no),[chars,removed,verifiedPageNumber,suspectPageNumber,suspectRows]=footer(d.chars,d.width,d.height,webProfile,no),y=d.quartzGrid?null:splitY(chars,d.width,d.height,split),orientation=direction!=='auto'?direction:
+    // A long verified horizontal running title can outweigh an otherwise
+    // entirely native-vertical page in the original orientation vote.
+    webProfile?.legacy&&header&&verifiedPageNumber&&chars.length&&chars.every(c=>c.w===1&&Math.abs(c.dir[1])>.9)?'vertical':d.orientation,regions=y===null?[[0,d.quartzGrid?Math.max(d.height+14,max(chars,'y')+.1):d.height,'full']]:[[0,y,'top'],[y,d.height,'bottom']],blocks=[];let dropped=0;for(const [a,b,part] of regions){const rr=chars.filter(c=>c.y>=a&&c.y<b),separate=orientation==='vertical'?suspectRows.filter(row=>row.every(c=>c.y>=a&&c.y<b)):[],separateIds=new Set(separate.flatMap(row=>row.map(c=>c.order)));for(const g of [...tracks(rr.filter(c=>!separateIds.has(c.order)),orientation),...separate]){const blockOrientation=separate.includes(g)?'horizontal':orientation;const {text,damage}=groupContent(g,blockOrientation==='horizontal'),mx=g.reduce((s,c)=>s+c.x,0)/g.length,my=g.reduce((s,c)=>s+c.y-a,0)/g.length;if(!webProfile&&y!==null&&g.every(c=>!native(c))&&/^[0-9]{1,4}$/.test(text)&&my>(b-a)*.88&&Math.abs(mx-d.width/2)<=d.width*.16&&!rr.some(c=>!g.includes(c)&&Math.abs(c.y-g[0].y)<=Math.max(.75,g[0].size*.25))){dropped+=g.length;continue}if(!text)continue;const avg=g.reduce((s,c)=>s+c.size,0)/g.length;blocks.push({page:no,part,orientation:blockOrientation,text,box:[min(g,'x'),min(g,'y'),max(g,'x')+avg,max(g,'y')+avg],region:[0,a,d.width,b],...(webProfile?{titleBold:g.every(c=>c.bold===true)}:{}),damage})}}const result={page:no,width:d.width,height:d.height,orientation,small:d.small,rubySmall:d.rubySmall,otherSmall:d.otherSmall,footer:removed+dropped,verifiedPageNumber,suspectPageNumber,header,split:y,blocks,...(d.quartzGrid?{quartzGrid:true}:{})};if(webProfile&&direction==='auto'&&split==='auto'&&webDimensions(d)){if(webTail){const mixed=webMixed(chars,d,result);if(mixed)return mixed}if(orientation==='vertical'&&y===null)webSpaces(result,d);if(result.webGrid||result.blocks[0]?.heading)recoverOverflowTitle(page,result,d,threshold)}return result}
 // Generic layouts use the same exact standalone title for both paragraph
 // boundaries and the heading flag shared by the reader, TXT ZIP and EPUB.
 const chapterHeading=s=>/^(?:第[一二三四五六七八九十百千〇零0-9０-９]+[章話節巻回幕篇編]|序章|終章|プロローグ|エピローグ)$/u.test(s);
@@ -115,12 +129,21 @@ function webTitleGeometry(bs,d){
   const evidence=b.titleBold===true||(d.quartzGrid&&Math.abs(b.box[1]-125.33)<.012&&Math.abs(b.box[2]-b.box[0]-14)<.4);
   return evidence&&Math.abs(b.box[0]-right)<=pitch*.35&&(bs.length===1||b.box[0]-bs[1].box[0]>=pitch*2.5);
 }
+// One right-edge title column is full; the adjacent second column has the
+// same type and top. A gap of at least 2.5 column pitches separates both
+// from normal body type. This is a layout signature, not a title regex.
+function isWrappedWebTitle(p){
+  if(!p||p.skipped||!webDimensions(p)||p.blocks.length<3)return false;
+  const [a,b,c]=p.blocks;
+  if(!a.titleBold||!b.titleBold||c.titleBold||[a,b].some(x=>x.orientation!=='vertical'||Math.abs(x.box[1]-125.33)>.8||Math.abs(x.box[2]-x.box[0]-14)>.4)||Math.abs(a.box[0]-741.35)>8||Math.abs(b.box[0]-718.67)>.8||a.box[0]-b.box[0]<16||a.box[0]-b.box[0]>24||Math.abs(a.box[3]-531.33)>1||b.box[0]-c.box[0]<22.68*2.5||p.blocks.slice(2).some(x=>x.heading))return false;
+  return true;
+}
 function webSpaces(p,d){
   if(!p.blocks.length)return;const sz=med(d.chars.filter(c=>c.w===1).map(c=>c.size));if(Math.abs(sz-14)>.2)return;
   const onGrid=b=>Math.abs((741.35-b.box[0])/22.68-Math.round((741.35-b.box[0])/22.68))<.05;
-  const titleGeometry=webTitleGeometry(p.blocks,d),grid=p.blocks.every((b,i)=>onGrid(b)||(i===0&&titleGeometry));if(!grid&&!titleGeometry)return;if(grid)p.webGrid=true;
+  const titleGeometry=webTitleGeometry(p.blocks,d),grid=p.blocks.every((b,i)=>onGrid(b)||(i===0&&titleGeometry));const wrapped=!grid&&isWrappedWebTitle(p);if(!grid&&!titleGeometry&&!wrapped)return;if(grid)p.webGrid=true;
   for(const [i,b] of p.blocks.entries()){
-    if(!grid&&i!==0)continue;
+    if(!grid&&i!==0&&!(wrapped&&i===1))continue;
     const glyphs=d.chars.filter(c=>c.w===1&&Math.abs(c.size-14)<.2&&Math.abs(c.x-b.box[0])<.8&&c.y>=b.box[1]-.5&&c.y<=b.box[3]-13.5).sort((a,b)=>a.y-b.y||a.order-b.order);
     const exact=glyphs.map(c=>c.c).join('')===b.text;
     const matches=(d.spaces||[]).filter(c=>c.w===1&&Math.abs(c.size-14)<.2&&Math.abs(c.x-b.box[0])<(exact?5.3:.8));
@@ -153,9 +176,14 @@ function webSpaces(p,d){
 // Generated PDFs can paint long bold titles beyond the paper edge. Recover only the
 // proven same-column suffix, never indiscriminately extract off-page text.
 function recoverOverflowTitle(page,result,d,threshold){
-  const h=result.blocks[0];if(!h?.heading||!h.titleBold||h.box[3]<d.height-2||h.orientation!=='vertical')return;
+  const h=result.blocks[0];if(!h?.heading||!h.titleBold||h.box[3]<d.height-14||h.orientation!=='vertical')return;
   try{
-    const u=collect(page,threshold,true,true),glyph=Math.max(1,h.box[2]-h.box[0]);
+    // A one-cell gap at the edge is allowed *only* when MuPDF already
+    // returned that same title tail with ordinary clipping. Do not widen
+    // clip=no into a path for unrelated or deliberately clipped text.
+    const edgeGap=h.box[3]<d.height-2;
+    const u=edgeGap?d:collect(page,threshold,true,true);if(!edgeGap)snapWebNarrowGlyphs(u);
+    const glyph=Math.max(1,h.box[2]-h.box[0]);
     const same=c=>c.w===1&&Math.abs(c.dir[1])>.9&&Math.abs(c.x-h.box[0])<.8&&Math.abs(c.size-glyph)<.4&&c.y>=h.box[1]-.8;
     const chars=u.chars.filter(c=>same(c)&&c.bold).sort((a,b)=>a.y-b.y||a.order-b.order);
     if(!chars.length||chars.length>256||!chars.some(c=>c.y>=d.height))return;
@@ -169,7 +197,14 @@ function recoverOverflowTitle(page,result,d,threshold){
     h.text=candidate.text;h.box=candidate.box;
   }catch{/* keep the visible title if exact source evidence is unavailable */}
 }
-function webMixed(chars,d,result){const v=chars.filter(c=>c.w===1&&Math.abs(c.dir[1])>.9),h=chars.filter(c=>c.w===0&&Math.abs(c.dir[0])>.9);if(!v.length||!h.length||v.length+h.length!==chars.length||Math.max(...v.map(c=>c.x1))>=Math.min(...h.map(c=>c.x0)))return null;const vg=tracks(v,'vertical'),hg=tracks(h,'horizontal');if(vg.length!==9||hg.length!==4)return null;const blocks=[];for(const [groups,orientation] of [[vg,'vertical'],[hg,'horizontal']])for(const g of groups){const {text,damage}=groupContent(g,orientation==='horizontal'),avg=g.reduce((s,c)=>s+c.size,0)/g.length;blocks.push({page:result.page,part:'full',orientation,text,box:[min(g,'x'),min(g,'y'),max(g,'x')+avg,max(g,'y')+avg],region:[0,0,d.width,d.height],damage})}const inv=a=>[...compact(a.map(b=>b.text).join(''))].sort().join('');if(inv(blocks)!==inv(result.blocks))return null;return {...result,blocks,orientation:'mixed',webMixed:true}}
+function webMixed(chars,d,result){const v=chars.filter(c=>c.w===1&&Math.abs(c.dir[1])>.9),h=chars.filter(c=>c.w===0&&Math.abs(c.dir[0])>.9);if(!v.length||!h.length||v.length+h.length!==chars.length||Math.max(...v.map(c=>c.x1))>=Math.min(...h.map(c=>c.x0)))return null;const vg=tracks(v,'vertical'),hg=tracks(h,'horizontal');if(vg.length!==9)return null;
+  // A two-line colophon title adds exactly one horizontal row. This is not
+  // a generic mixed-page sort: require its URL, date and fixed title slots.
+  const wrapped=hg.length===5&&normalizeWebMatter(rowText(hg[0]))===detailLabel
+    &&sourceURL.test(normalizeWebMatter(rowText(hg[1])))&&issueDate.test(normalizeWebMatter(rowText(hg[4])))
+    &&[2,3].every((i)=>hg[i].every(c=>Math.abs(c.y-[470.55,487.56][i-2])<.8&&Math.abs(c.size-12)<.3)
+      &&Math.abs(hg[i][0].x-425.2)<.8);
+  if(hg.length!==4&&!wrapped)return null;const blocks=[];for(const [groups,orientation] of [[vg,'vertical'],[hg,'horizontal']])for(const g of groups){const {text,damage}=groupContent(g,orientation==='horizontal'),avg=g.reduce((s,c)=>s+c.size,0)/g.length;blocks.push({page:result.page,part:'full',orientation,text,box:[min(g,'x'),min(g,'y'),max(g,'x')+avg,max(g,'y')+avg],region:[0,0,d.width,d.height],damage})}const inv=a=>[...compact(a.map(b=>b.text).join(''))].sort().join('');if(inv(blocks)!==inv(result.blocks))return null;return {...result,blocks,orientation:'mixed',webMixed:true,...(wrapped?{webColophonTitle:rowText(hg[2])+rowText(hg[3])}:{})}}
 function webFormat(bs,geom,indent){let out=[];for(let i=0;i<bs.length;i++){const b=bs[i],prev=bs[i-1],s=b.text;const isTitle=b.heading===true;const prevTitle=prev?.heading===true;let join=false;if(prev&&!isTitle&&!prevTitle&&!webStructural(s)&&!webStructural(prev.text)&&b.orientation==='vertical'&&prev.orientation==='vertical'&&b.page-prev.page<=1){const same=b.page===prev.page,near=same?Math.abs(prev.box[0]-b.box[0]-geom.pitch)<1:Math.abs(prev.box[0]-geom.left)<1&&Math.abs(b.box[0]-geom.right)<1;const open=webUnclosed(out.at(-1)?.text||prev.text);const full=prev.box[3]>=geom.bottom-0.8||(open&&prev.box[3]>=geom.bottom-14.8);const atTop=Math.abs(b.box[1]-geom.top)<0.8;const unindented=!b.leading;const explicitContinuation= /^[」』〉》）】、。]|^[ぁぃぅぇぉっゃゅょァィゥェォッャュョー]/u.test(s);const end=prev.text.trimEnd();const repeatedDash=/[―—─]$/u.test(end)&&/^[―—─]/u.test(s);const noBreak=repeatedDash||(webUnclosed(out.at(-1)?.text||prev.text)&&!startsQuote(s))||!webTerminal.test(end)||explicitContinuation||(/[」』]$/u.test(end)&&/^(?:から|まで|より|って|[をがにへとではのもや])/u.test(s));join=near&&full&&atTop&&unindented&&noBreak;}if(join){out.at(-1).text+=s;out.at(-1).endPage=b.page;out.at(-1).source.push(i)}else out.push({page:b.page,endPage:b.page,source:[i],text:s,heading:isTitle,leading:b.leading||''})}return out.map(b=>({...b,text:indent&&!b.heading?b.leading+b.text:b.text}))}
 
 function formatDocumentBase(pages,{indent=true,webProfile=false}={}){const all=pages.flatMap(p=>p.blocks);if(!webProfile)return formatBlocks(all,{indent});const first=pages.findIndex(p=>p.webGrid&&p.blocks[0]?.heading);if(first<0&&!pages.some(p=>p.webMixed))return formatBlocks(all,{indent});let out=[],offset=0,run=[],mode=null;const flush=()=>{if(!run.length)return;const fmt=mode==='web'?webFormat(run,{top:111.36,bottom:531.4,pitch:22.68,left:83.71,right:741.35},indent):mode==='mixed'?run.map((b,i)=>({page:b.page,endPage:b.page,source:[i],text:b.text,heading:false})):formatBlocks(run,{indent});out.push(...fmt.map(b=>({...b,source:b.source.map(i=>i+offset)})));offset+=run.length;run=[]};for(const [i,p] of pages.entries()){if(!p.blocks.length)continue;const m=p.webMixed?'mixed':first>=0&&i>=first&&p.webGrid?'web':'general';if(mode!==m){flush();mode=m}run.push(...p.blocks)}flush();if(compact(out.map(b=>b.text).join(''))!==compact(all.map(b=>b.text).join('')))throw Error('字符保全失败');return out}
@@ -355,12 +390,32 @@ export function applyBoundaryReview(pages,formatted,index,decision,{indent=true}
   return annotateBoundaries(pages,out,ctx);
 }
 export function formatDocument(pages,options={}){
-  return reviewFormattedBoundaries(pages,formatDocumentBase(pages,options),options);
+  if(!options.webProfile||!pages.some(isWrappedWebTitle))
+    return reviewFormattedBoundaries(pages,formatDocumentBase(pages,options),options);
+  // Keep original physical column blocks (and their evidence indexes) intact
+  // for raw TXT/JSON, while all reading and chapter exports see one heading.
+  const starts=new Set();let offset=0;
+  const shaped=pages.map(p=>{
+    const start=offset;offset+=p.blocks.length;
+    if(!isWrappedWebTitle(p))return p;
+    starts.add(start);
+    const [a,b,...body]=p.blocks;
+    return {...p,blocks:[{...a,heading:true},{...b,heading:true},...body]};
+  });
+  const formatted=[];
+  for(const block of formatDocumentBase(shaped,options)){
+    const a=formatted.at(-1);
+    if(a?.heading&&block.heading&&a.source.length===1&&block.source.length===1&&
+      starts.has(a.source[0])&&block.source[0]===a.source[0]+1)
+      formatted[formatted.length-1]={...a,text:a.text+block.text,source:[a.source[0],block.source[0]]};
+    else formatted.push(block);
+  }
+  return reviewFormattedBoundaries(pages,formatted,options);
 }
 
 // The supported PDF template emits author notes as explicit, bold episode headings on separate
 // physical pages. Never infer notes from prose or delete a bare chapter title.
-export function filterChapterNotes(pages,{enabled=true,webProfile=false}={}){
+export function filterChapterNotes(pages,{enabled=true,webProfile=false,verifiedCoverTitle=null}={}){
   const records=[];
   if(!enabled||!webProfile)return {pages,records};
   const normalize=s=>compact(String(s||'').normalize('NFKC'));
@@ -370,12 +425,7 @@ export function filterChapterNotes(pages,{enabled=true,webProfile=false}={}){
   // Two-column title wrapping is not a regular grid heading. Accept it for
   // preface removal only when the next physical page repeats the complete
   // bare title and both pages have the same verified title-column geometry.
-  const wrappedTitle=p=>{
-    if(!p||p.skipped||!webDimensions(p)||p.blocks.length<3)return null;
-    const [a,b,c]=p.blocks;
-    if(!a.titleBold||!b.titleBold||c.titleBold||[a,b].some(x=>x.orientation!=='vertical'||Math.abs(x.box[1]-125.33)>.8||Math.abs(x.box[2]-x.box[0]-14)>.4)||Math.abs(a.box[0]-741.35)>8||Math.abs(b.box[0]-718.67)>.8||a.box[0]-b.box[0]<16||a.box[0]-b.box[0]>24||Math.abs(a.box[3]-531.33)>1||b.box[0]-c.box[0]<22.68*2.5||p.blocks.slice(2).some(x=>x.heading))return null;
-    return normalize(a.text+b.text);
-  };
+  const wrappedTitle=p=>isWrappedWebTitle(p)?normalize(p.blocks[0].text+p.blocks[1].text):null;
   const noteTitle=s=>s?.match(/^(.+)\((前書き?|後書き?|まえがき|あとがき)\)$/u);
   // Wrapped afterwords need both the preceding live episode's exact title
   // and the following independent chapter start. Never delete across an
@@ -449,29 +499,66 @@ export function filterChapterNotes(pages,{enabled=true,webProfile=false}={}){
     for(let j=i;j<=end;j++)out[j]={...pages[j],skipped:true,noteFiltered:true,blocks:[]};
     i=end;
   }
-  const webMatter=filterWebPdfMatter(out);
+  const webMatter=filterWebPdfMatter(out,verifiedCoverTitle);
   return {pages:webMatter.pages,records:[...records,...webMatter.records]};
 }
 
 const normalizeWebMatter=s=>compact(s.normalize('NFKC')).toLowerCase();
 
+const detailLabel='この小説の詳細については以下のurlをご覧ください。';
+const sourceURL=/^https?:\/\/(?:ncode|novel18)\.syosetu\.com\/n\d{4}[a-z]{1,2}\/?$/u;
+const issueDate=/^\d{4}年\d{1,2}月\d{1,2}日\d{1,2}時\d{2}分発行$/u;
+
+function coverDetails(page){
+  if(page?.page!==1||page.blocks.length<4||page.blocks.length>6)return null;
+  const rows=page.blocks.map(b=>b.text.trim()),service=normalizeWebMatter(rows.at(-2)),url=normalizeWebMatter(rows.at(-1));
+  if(!/^https?:\/\/pdfnovels\.net\/?$/u.test(url))return null;
+  const rating='!18禁要素を含みます。本作品は18歳未満の方が閲覧してはいけません!';
+  let tail=0;
+  if(service==='タテ書き小説ネットbyヒナプロジェクト'||service==='pdf小説ネットbyウメ研究所')tail=2;
+  else if(((service==='タテ書き小説ネット[x指定]byヒナプロジェクト'||service==='タテ書き小説ネット[r18指定]byナイトランタン')&&normalizeWebMatter(rows.at(-3))===rating)
+    ||(normalizeWebMatter(rows.at(-3))==='pdf小説ネット'&&service==='byウメ研究所'))tail=3;
+  else return null;
+  const creditStart=rows.length-tail;
+  if(creditStart!==2&&creditStart!==3)return null;
+  if(rows.slice(0,creditStart).some(x=>!x))return null;
+  // A second row is title, not another author or caption, only on this
+  // measured A4 cover: two centred 20pt lines and a distant 12pt byline.
+  if(creditStart===3&&(!webDimensions(page)||![[229.6,20],[258,20],[354.3,12]].every(([y,size],i)=>{
+    const b=page.blocks[i],box=b.box;
+    return b.orientation==='horizontal'&&box?.length===4&&Math.abs(box[1]-y)<.8
+      &&Math.abs(box[3]-box[1]-size)<.4&&Math.abs((box[0]+box[2])/2-page.width/2)<4;
+  })))return null;
+  return {title:rows.slice(0,creditStart-1).join(''),author:rows[creditStart-1],creditStart};
+}
 export function readWebCover(page){
-  if(page?.page!==1||![4,5].includes(page.blocks.length))return null;
-  const rows=page.blocks.map(b=>b.text.trim()),[title,author]=rows;
-  const service=normalizeWebMatter(rows.at(-2)),url=normalizeWebMatter(rows.at(-1));
-  // Five-row templates require either the exact imprint/byline split or
-  // the exact X-designated imprint paired with its separate age notice.
-  // Never identify covers from a rating, an author name or a URL alone.
-  const known=rows.length===4
-    ? service==='タテ書き小説ネットbyヒナプロジェクト'||service==='pdf小説ネットbyウメ研究所'
-    : (service==='タテ書き小説ネット[x指定]byヒナプロジェクト'
-       && normalizeWebMatter(rows[2])==='!18禁要素を含みます。本作品は18歳未満の方が閲覧してはいけません!')
-      || (normalizeWebMatter(rows[2])==='pdf小説ネット'&&service==='byウメ研究所');
-  if(!title||!author||!known||!/^https?:\/\/pdfnovels\.net\/?$/u.test(url))return null;
-  return {title,author};
+  const r=coverDetails(page);return r?{title:r.title,author:r.author}:null;
 }
 
-function filterWebPdfMatter(pages){
+// Recognize every character in the fixed platform notice before permitting a
+// prefix-only removal. No wildcard may absorb a novel sentence. Use fields,
+// not font size alone, to delimit title / N-code / author / synopsis.
+const oldNotice='注意事項このpdfファイルは小説サイト「小説家になろう」で掲載中の小説を、「pdf小説ネット」の変換システムが自動的にpdf化したものです。この小説の著作権は作者にあり、作者または「小説家になろう」および「pdf小説ネット」を運営するウメ研究所に無断でこのpdfファイルおよび小説を引用を超える範囲で転載、改変、再配布、販売することを一切禁止します。小説の紹介や個人用途での印刷および個人用途での保存はご自由にどうぞ。';
+const notices=new Set([oldNotice]);
+for(const [site,owner] of [
+  ['「小説家になろう」','「小説家になろう」および「タテ書き小説ネット」を運営するヒナプロジェクト'],
+  ['「小説家になろう」','「小説家になろう」および「タテ書き小説ネット」を運営する当社'],
+  ['「ノクターンノベルズ」「ムーンライトノベルズ」「ミッドナイトノベルズ」','当社'],
+  ['「ノクターンノベルズ」「ムーンライトノベルズ」「ミッドナイトノベルズ」','ヒナプロジェクト'],
+  ['「ノクターンノベルズ」または「ムーンライトノベルズ」','ヒナプロジェクト'],
+])notices.add('注意事項このpdfファイルは'+site+'で掲載中の小説を「タテ書き小説ネット」のシステムが自動的にpdf化させたものです。この小説の著作権は小説の作者にあります。そのため、作者または'+owner+'に無断でこのpdfファイル及び小説を、引用の範囲を超える形で転載、改変、再配布、販売することを一切禁止致します。小説の紹介や個人用途での印刷および保存はご自由にどうぞ。');
+function noticeFields(page){
+  if(page?.page!==2||page.skipped)return null;
+  const bs=page.blocks,rows=bs.map(b=>normalizeWebMatter(b.text));
+  const title=rows.findIndex(x=>x==='【小説タイトル】'||x==='【小説名】'),nc=rows.indexOf('【nコード】'),au=rows.indexOf('【作者名】'),end=rows.indexOf('【あらすじ】');
+  if(title<1||nc<title+2||nc>title+5||au!==nc+2||end<au+2||end>au+4
+    ||!/^n\d{4}[a-z]{1,2}$/u.test(rows[nc+1])||!notices.has(rows.slice(0,title).join(''))
+    ||bs.slice(0,end+1).some(b=>b.heading)||rows.slice(title+1,nc).some(x=>!x||/[【】]/u.test(x))
+    ||rows.slice(au+1,end).some(x=>!x||/[【】]/u.test(x)))return null;
+  return {end:end+1,title:rows.slice(title+1,nc).join('')};
+}
+
+function filterWebPdfMatter(pages,verifiedCoverTitle){
   const out=pages.slice(),records=[];
   const remove=(indexes,firstBlock,kind,reason)=>{
     const removed=[];
@@ -489,31 +576,27 @@ function filterWebPdfMatter(pages){
   };
 
   const coverIndex=pages.findIndex(p=>readWebCover(p));
-  if(coverIndex>=0)remove([coverIndex],2,'web-front-matter','verified-pdfnovels-cover-credit');
+  if(coverIndex>=0)remove([coverIndex],coverDetails(pages[coverIndex]).creditStart,'web-front-matter','verified-pdfnovels-cover-credit');
 
   // The notice starts on physical page 2. Require its metadata labels and
   // a separate, recognized episode heading before dropping whole pages.
   const noticeIndex=pages.findIndex(p=>p.page===2);
   const noticePage=pages[noticeIndex];
-  if(noticePage&&!noticePage.skipped&&normalizeWebMatter(noticePage.blocks[0]?.text||'')==='注意事項'){
-    const wrapper=[];
-    for(let i=noticeIndex;i<pages.length&&pages[i].page<=6;i++){
-      const page=pages[i];
-      if(page.page!==pages[i-1]?.page+1&&i!==noticeIndex)break;
-      if(page.noteFiltered)break;
-      if(page.skipped||!page.blocks.length)break;
-      if(page.blocks[0].heading&&(page.blocks[0].titleBold||page.blocks[0].headingEvidence==='quartz-title-grid'))break;
-      if(page.blocks.some(b=>b.heading)){wrapper.length=0;break}
-      wrapper.push(i);
-    }
-    const boundary=pages[noticeIndex+wrapper.length];
-    const noticeText=wrapper.map(i=>pages[i].blocks.map(b=>normalizeWebMatter(b.text)).join('')).join('');
-    const nextTitle=boundary?.blocks[0];
-    if(wrapper.length&&boundary?.page===pages[wrapper.at(-1)].page+1
-      &&(boundary.noteFiltered||(nextTitle?.heading&&(nextTitle.titleBold||nextTitle.headingEvidence==='quartz-title-grid')))
-      &&noticeText.startsWith('注意事項このpdfファイルは')
-      &&/【小説タイトル】.+【nコード】n\d{4}[a-z]{1,2}【作者名】.+【あらすじ】/u.test(noticeText)){
-      remove(wrapper,0,'web-front-matter','verified-pdfnovels-notice');
+  const fields=noticeFields(noticePage);
+  const isChapter=p=>{const b=p?.blocks[0];return !!(b?.heading&&(b.titleBold||b.headingEvidence==='quartz-title-grid'))};
+  if(fields){
+    const next=pages[noticeIndex+1],after=pages[noticeIndex+2];
+    // A later titled chapter is NOT evidence that the intervening untitled
+    // pages are still a synopsis. Even if they use the template's grid and
+    // page numbers, they may be an entire short story. Never consume them.
+    const boundary=next?.page===3&&(isChapter(next)||(next.noteFiltered&&after?.page===4&&isChapter(after)));
+    if(boundary&&!noticePage.blocks.slice(fields.end).some(b=>b.heading||b.titleBold))
+      remove([noticeIndex],0,'web-front-matter','verified-pdfnovels-notice');
+    else{
+      const kept=noticePage.blocks.slice(fields.end),removed=noticePage.blocks.slice(0,fields.end);
+      out[noticeIndex]={...noticePage,blocks:kept,skipped:kept.length===0,webMatterFiltered:true};
+      records.push({kind:'web-front-matter',fromPage:2,toPage:2,blocks:removed.length,
+        characters:[...compact(removed.map(b=>b.text).join(''))].length,reason:'verified-pdfnovels-notice-prefix'});
     }
   }
 
@@ -528,7 +611,12 @@ function filterWebPdfMatter(pages){
     const source=rows.some((row,i)=>row==='この小説の詳細については以下のurlをご覧ください。'
       &&/^https?:\/\/(?:ncode|novel18)\.syosetu\.com\/n\d{4}[a-z]{1,2}\/?$/u.test(rows[i+1]||''));
     const publication=/^\d{4}年\d{1,2}月\d{1,2}日\d{1,2}時\d{2}分発行$/u.test(rows.at(-1)||'');
-    if(heading&&introduction&&source&&publication&&!last.blocks.slice(1).some(b=>b.heading)){
+    const titleVerified=!last.webColophonTitle||(fields&&fields.title===normalizeWebMatter(last.webColophonTitle))
+      ||(coverIndex>=0&&normalizeWebMatter(readWebCover(pages[coverIndex]).title)===normalizeWebMatter(last.webColophonTitle))
+      // During normal conversion the verified cover page becomes image-only.
+      // The worker passes the imprint-verified original, never the UI title.
+      ||(typeof verifiedCoverTitle==='string'&&normalizeWebMatter(verifiedCoverTitle)===normalizeWebMatter(last.webColophonTitle));
+    if(heading&&introduction&&source&&publication&&titleVerified&&!last.blocks.slice(1).some(b=>b.heading)){
       remove([pages.length-1],0,'web-publisher-matter','verified-pdfnovels-colophon');
     }
   }
