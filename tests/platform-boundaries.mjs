@@ -99,12 +99,12 @@ test('One bracketed title must equal the verified printed cover; reserved tags a
 // glyphs horizontal, though the imprint is physically printed in columns.
 
 const lengths=[15,29,31,30,30,30,31,30,24];
-function quartzTail({boiler=fixedImprint,dy=0,url='https://novel18.syosetu.com/n1234ab/',folio='9',webTail=true}={}){
+function quartzTail({raised=false,dateSize,boiler=fixedImprint,dy=0,url='https://novel18.syosetu.com/n1234ab/',folio='9',webTail=true}={}){
   let pos=0;const rows=lengths.map((len,i)=>{
     const s=boiler.slice(pos,pos+len);pos+=len;return [s,i===0?304.81:265.13-(i-1)*22.677,i===0?111.33:i===1?111.36:97.36,14,true];
   });
-  rows.push(['この小説の詳細については以下のＵＲＬをご覧ください。',425.2,450.71,12], [url,428.03,462.51,11],
-    ['架空の題',425.2,487.56+dy,12],['2020年1月3日05時24分発行',425.2,510.24,12],[folio,415,538.58,12]);
+  rows.push(['この小説の詳細については以下のＵＲＬをご覧ください。',425.2,raised?433.70:450.71,12], [url,428.03,raised?445.50:462.51,11],
+    ['架空の題',425.2,(raised?470.55:487.56)+dy,12],['2020年1月3日05時24分発行',425.2,raised?498.90:510.24,dateSize??(raised?14:12)],[folio,415,538.58,12]);
   const mock={getBounds:()=>[0,0,841.89,595.28],toStructuredText:()=>({destroy(){},walk(cb){
     for(const [s,x,y,z,column] of rows){cb.beginLine([],0,[1,0]);for(const [j,c] of [...s].entries()){
       const a=x+(column?0:j*z*.55),b=y+(column?j*14:0);
@@ -123,4 +123,17 @@ test('Quartz reprint: restore nine columns plus four bibliographic rows, but rem
   for(const opt of [{},{verifiedCoverTitle:'別の題'},{title:'架空の題'},{verifiedCoverTitle:'架空の題',enabled:false}])assert.equal(filter(opt).pages[0],p);
   for(const opt of [{boiler:fixedImprint.replace('発足','別名')},{boiler:fixedImprint.replace('電子出版','追加本文')},{dy:5},{url:'https://example.invalid/n1234ab/'},{folio:'8'},{webTail:false}])
     assert.equal(quartzTail(opt).webMixed,undefined);
+});
+
+test('Quartz raised bibliographic panel must have the matching date size, geometry and imprint',()=>{
+  const p=quartzTail({raised:true});
+  assert.equal(p.webMixed,true);
+  assert.deepEqual(p.blocks.map(b=>b.text),quartzTail().blocks.map(b=>b.text));
+  const opts={...settings,verifiedCoverTitle:'架空の題'};
+  assert.equal(filterChapterNotes([p],opts).pages[0].webMatterFiltered,true);
+  assert.equal(filterChapterNotes([p],settings).pages[0],p);
+  assert.equal(filterChapterNotes([p,titled(11)],opts).pages[0],p);
+  for(const opt of [{dateSize:12},{dy:17.01},{boiler:fixedImprint.replace('電子出版','追加本文')},{webTail:false}])
+    assert.equal(quartzTail({raised:true,...opt}).webMixed,undefined);
+  assert.equal(quartzTail({dateSize:14}).webMixed,undefined);
 });

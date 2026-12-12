@@ -145,12 +145,17 @@ let language=readLanguage(),bound=[];
 export function getLanguage(){return language}
 export function translate(key,vars={},locale=language){
   const raw=String(key),translated=dict.get(raw)?.[supported(locale)]??raw;
-  return translated.replace(/\{(\w+)\}/gu,(s,k)=>Object.hasOwn(vars,k)?String(vars[k]):s);
+  // Inflect only dictionary templates, never interpolated book text or filenames.
+  const template=locale==='en'&&dict.has(raw)
+    ? translated.replace(/\{(\w+)\} (page|paragraph|heading|character|group|repeated episode|CFF Unicode mapping|U\+FFFD replacement character)s\b/gu,
+        (all,key,noun)=>String(vars[key])==='1'?'{'+key+'} '+noun:all)
+    : translated;
+  return template.replace(/\{(\w+)\}/gu,(s,k)=>Object.hasOwn(vars,k)?String(vars[k]):s);
 }
 export function t(key,vars={}){return translate(key,vars,language)}
 function paint(){
   for(const x of bound){const curr=x.attr?x.el.getAttribute(x.attr):x.el.nodeValue;
-    if(curr!==x.last)continue; // replaced after initialization by a dynamic UI
+    if(!x.el.isConnected||curr!==x.last)continue; // replaced after initialization by a dynamic UI
     const s=x.pre+(language==='zh-CN'?x.original:t(x.key))+x.post;if(x.attr)x.el.setAttribute(x.attr,s);else x.el.nodeValue=s;x.last=s;
   }
   if(globalThis.document)document.documentElement.lang=language;
@@ -178,6 +183,7 @@ export function setLanguage(value){
   paint();return language;
 }
 add(`
+同页引号续接|同じページ内で引用が続く|Quotation continues on the same page
 禁用|オフ|Off
 未闭合|閉じかぎ括弧なし|Unclosed quotation
 孤立闭引号|対応のない閉じ括弧|Unmatched closing quotation
@@ -231,7 +237,7 @@ Worker 消息解码失败，请重新选择 PDF。|ワーカーからの応答�
 先标记封面、插图等页面，或直接处理整卷。|表紙や挿絵を指定するか、そのまま全ページを処理してください。|Tag covers and illustrations, or process the book as is.
 正在处理 {done} / {total} 页|{done} / {total} ページを処理中|Processing page {done} of {total}
 重新处理请求已失效。|再処理の要求は無効になりました。|The reprocessing request is no longer valid.
-当前有 {n} 项人工复核。按新设置重新处理会清除这些决定和撤销记录。确定要重新处理吗？选择取消会恢复原设置和复核结果。|手動確認が {n} 件あります。新しい設定で再処理すると、判断と取り消し履歴が消去されます。再処理しますか？キャンセルすると以前の設定と結果に戻ります。|There are {n} manual review decisions. Reprocessing with new settings clears those decisions and their undo history. Reprocess? Cancel restores the previous settings and review results.
+当前有 {n} 项人工复核。按新设置重新处理会清除这些决定和撤销记录。确定要重新处理吗？选择取消会恢复原设置和复核结果。|手動確認が {n} 件あります。新しい設定で再処理すると、判断と取り消し履歴が消去されます。再処理しますか？キャンセルすると以前の設定と結果に戻ります。|Manual review decisions: {n}. Reprocessing with new settings clears them and their undo history. Reprocess? Cancel restores the previous settings and review results.
 已保留人工复核与撤销记录。|手動確認と取り消し履歴を保持しました。|Manual review decisions and undo history were kept.
 处理完成，字符保全通过。|処理完了。文字の保持を確認しました。|Processing complete. Character preservation verified.
 存在损坏字符，须复核。|破損した文字があります。確認してください。|Damaged characters need review.
@@ -266,6 +272,7 @@ MuPDF WASM 编译与初始化|MuPDF WASM をコンパイル・初期化中|Compi
 请先载入 PDF|先に PDF を読み込んでください|Load a PDF first
 缩略图页码无效|サムネイルのページ番号が無効です|Invalid thumbnail page number
 无文字层 · 建议复核|テキスト層なし・要確認|No text layer · review recommended
+整页图含文字层 · 建议复核|全面画像＋テキスト層・要確認|Full-page image with text layer · review recommended
 少量文字 · 建议复核|文字が少ない・要確認|Little text · review recommended
 缩略图生成失败|サムネイルを生成できません|Could not generate the thumbnail
 页码超出范围|ページ番号が範囲外です|Page number out of range
@@ -352,7 +359,10 @@ export function systemMessage(raw,locale=language,depth=0){
   const s=String(raw??'');
   if(dict.has(s))return translate(s,{},locale);
   if(depth>2||s.length>2500)return s;
-  if(s.endsWith('…')&&dict.has(s.slice(0,-1)))return translate(s.slice(0,-1),{},locale)+'…';
+  if(s.endsWith('…')){
+    const stage=systemMessage(s.slice(0,-1),locale,depth+1);
+    if(stage!==s.slice(0,-1))return stage+'…';
+  }
   for(const {key,names,re} of systemRules){const m=re.exec(s);if(m){const args={};for(const [i,name] of names.entries())args[name]=name==='error'?systemMessage(m[i+1],locale,depth+1):m[i+1];return translate(key,args,locale)}}
   return s;
 }

@@ -35,3 +35,16 @@ test('worker numbers and diagnostics localized, unknown details left verbatim; f
   assert.doesNotThrow(()=>setLanguage('invalid'));assert.equal(getLanguage(),'zh-CN');
   delete globalThis.localStorage;
 });
+
+test('localized worker stages with ellipsis and same-page review explanations',()=>{
+  assert.equal(systemMessage('正在检查 PDF 对象与字体 2 / 7…','en'),'Checking PDF objects and fonts: 2 / 7…');
+  assert.equal(systemMessage('正在检查 PDF 对象与字体 2 / 7…','ja'),'PDF のオブジェクトとフォントを確認中：2 / 7…');
+  assert.equal(translate('同页引号续接',{},'en'),'Quotation continues on the same page');
+  assert.equal(systemMessage('opaque…','ja'),'opaque…');
+});
+
+test('English page counts are singular where needed without rewriting reader content',()=>{
+  assert.equal(translate('{kind} {n} 页',{kind:'Cover',n:1},'en'),'Cover: 1 page');
+  assert.equal(translate('{kind} {n} 页',{kind:'Body',n:9},'en'),'Body: 9 pages');
+  assert.equal(translate('当前段：{text}',{text:'{n} pages',n:1},'en'),'Current: {n} pages');
+});

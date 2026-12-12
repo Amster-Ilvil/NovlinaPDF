@@ -1,5 +1,5 @@
 // NovlinaPDF: geometry-first extraction. no OCR or language guessing.
-export const VERSION='1.0.0';
+export const VERSION='1.1.0';
 const med=a=>{let b=[...a].sort((x,y)=>x-y);return b.length?(b[Math.floor((b.length-1)/2)]+b[Math.floor(b.length/2)])/2:10};
 const min=(a,k)=>Math.min(...a.map(x=>x[k])),max=(a,k)=>Math.max(...a.map(x=>x[k]));
 export const compact=s=>s.replace(/\s/gu,'');
@@ -309,9 +309,14 @@ function quartzPublisherGroups(chars,d,result){
        Math.abs(g[0].y-y)>.3||!g.every(c=>Math.abs(c.size-14)<.2&&Math.abs(c.x-x)<.4&&
        Math.abs((c.y-y)/14-Math.round((c.y-y)/14))<.04))return null;
   }
-  const slots=[[425.2,450.71,12],[428.03,462.51,11],[425.2,487.56,12],[425.2,510.24,12]];
-  if(!hg.every((g,i)=>Math.abs(g[0].x-slots[i][0])<.8&&
-    g.every(c=>Math.abs(c.y-slots[i][1])<.8&&Math.abs(c.size-slots[i][2])<.3)))return null;
+  // Another print layout moves all four lines up and prints the date
+  // at 14 pt. Keep each geometry as a unit, never mix slots across editions.
+  const layouts=[
+    [[425.2,450.71,12],[428.03,462.51,11],[425.2,487.56,12],[425.2,510.24,12]],
+    [[425.2,433.70,12],[428.03,445.50,11],[425.2,470.55,12],[425.2,498.90,14]]
+  ];
+  if(!layouts.some(slots=>hg.every((g,i)=>Math.abs(g[0].x-slots[i][0])<.8&&
+    g.every(c=>Math.abs(c.y-slots[i][1])<.8&&Math.abs(c.size-slots[i][2])<.3))))return null;
   const [detail,link,title,date]=hg.map(g=>normalizeWebMatter(rowText(g)));
   if(detail!==detailLabel||!sourceURL.test(link)||!title||!issueDate.test(date))return null;
   return {vg,hg};

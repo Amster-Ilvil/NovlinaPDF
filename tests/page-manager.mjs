@@ -19,19 +19,32 @@ try{
    if(u.origin===allowed&&['GET','HEAD'].includes(req.method()))return route.continue();blocked++;return route.abort()});
  await p.goto(url);await p.locator('#file').setInputFiles({name:'neutral-4693.pdf',mimeType:'application/pdf',buffer:pdf()});await p.locator('#tag-open:enabled').waitFor({timeout:90000});assert.equal((await p.locator('#page-total').textContent()).replace(/\s/gu,''),'/4693');
  await p.locator('#tag-open').click();await p.locator('#tag-grid img').first().waitFor();assert.equal(await p.locator('.tag-card').count(),12);
+ await p.locator('#tag-grid img').nth(11).waitFor();
  await p.locator('#tag-jump-page').fill('4693');await p.locator('#tag-jump').click();const tail=p.locator('.tag-card[data-page="4693"]');
  await tail.locator('img').waitFor();assert.equal(await p.locator('.tag-card').count(),1);assert.equal(await tail.getAttribute('data-selected'),'true');assert.ok((await tail.locator('img').evaluate(i=>i.naturalWidth*i.naturalHeight))>0);
  await tail.locator('.tag-thumb').dblclick();await p.locator('#tag-zoom-img[src]').waitFor();const sz=await p.locator('#tag-zoom-img').evaluate(i=>[i.naturalWidth,i.naturalHeight]);assert.ok(sz[1]>256&&sz[1]<=2200);await p.keyboard.press('Escape');assert.ok(await p.locator('#tag-dialog').isVisible());assert.ok(!(await p.locator('#tag-zoom-dialog').isVisible()));
- await tail.locator('.tag-enlarge').click();await p.keyboard.press('ArrowLeft');await p.locator('#tag-zoom-img[src]').waitFor();assert.match(await p.locator('#tag-zoom-title').textContent(),/4692/);await p.locator('#tag-zoom-close').click();
+ const zoomCount=await p.evaluate(()=>__jobs.filter(([k])=>k==='tag-zoom').length);
+ await tail.locator('.tag-enlarge').click();await p.locator('#tag-zoom-img[src]').waitFor();
+ assert.equal(await p.evaluate(()=>__jobs.filter(([k])=>k==='tag-zoom').length),zoomCount,'reuse the last zoom image');
+ await p.keyboard.press('ArrowLeft');await p.locator('#tag-zoom-img[src]').waitFor();assert.match(await p.locator('#tag-zoom-title').textContent(),/4692/);await p.locator('#tag-zoom-close').click();
  for(const kind of ['cover','illustration','exclude','body']){await tail.locator('.tag-thumb').click();await p.locator('#tag-quick [data-kind="'+kind+'"]').click();assert.equal(await tail.getAttribute('data-kind'),kind);}
- await p.locator('#tag-jump-page').fill('1');await p.locator('#tag-jump').click();await p.locator('#tag-close').click();await p.locator('#run:enabled').waitFor();
+ const thumbCount=await p.evaluate(()=>__jobs.filter(([k])=>k==='thumbnails').length);
+ await p.locator('#tag-jump-page').fill('1');await p.locator('#tag-jump').click();
+ await p.locator('#tag-grid img').nth(11).waitFor();
+ assert.equal(await p.evaluate(()=>__jobs.filter(([k])=>k==='thumbnails').length),thumbCount,'reuse the previous thumbnail window');
+ await p.locator('#tag-close').click();await p.locator('#run:enabled').waitFor();
  await p.locator('#tag-grid img').first().waitFor({state:'detached'});assert.equal(await p.locator('#tag-grid img').count(),0);const jobs=await p.evaluate(()=>__jobs),thumbs=jobs.filter(([kind])=>kind==='thumbnails');assert.ok(thumbs.length&&thumbs.every(([,pages])=>pages.length<=3&&pages.every(n=>n<=12||n===4693)));
  assert.equal(jobs.filter(([kind])=>kind==='process').length,0);assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
  // Close while a render is queued, release that worker, then open an unrelated
  // three-page document. Delayed messages must not revive old counts, tags or images.
- await p.locator('#tag-open').click();await p.locator('#tag-close').click();await p.locator('#cancel').click();
+ await p.locator('#tag-open').click();await p.locator('#tag-grid img').nth(11).waitFor();
+ assert.equal(await p.evaluate(()=>__jobs.filter(([k])=>k==='thumbnails').length),thumbCount,'reopen from compressed cache');
+ await p.locator('#tag-jump-page').fill('25');await p.locator('#tag-jump').click();
+ await p.locator('#tag-close').click();await p.locator('#cancel').click();
+ const previousJobs=await p.evaluate(()=>__jobs.length);
  await p.locator('#file').setInputFiles({name:'fresh-three.pdf',mimeType:'application/pdf',buffer:pdf(3)});await p.locator('#tag-open:enabled').waitFor();await p.locator('#tag-open').click();
  await p.locator('#tag-grid .tag-card').nth(2).locator('img').waitFor();assert.equal(await p.locator('.tag-card').count(),3);assert.equal((await p.locator('#page-total').textContent()).replace(/\s/gu,''),'/3');assert.equal(await p.locator('.tag-card[data-kind="cover"],.tag-card[data-selected="true"]').count(),0);
+ assert.ok(await p.evaluate(start=>__jobs.slice(start).some(([k,pages])=>k==='thumbnails'&&pages.includes(1)),previousJobs),'never reuse a previous PDF inside a new document');
  assert.equal(blocked,0,'no external requests or upload attempts');
  console.log('PASS: 4693 physical pages, bounded 12-card/3-thumbnail windows, last-page jump, full-size double-click and touch controls, Escape, four tags, no unsolicited processing.');
 }finally{await browser?.close();await new Promise(r=>server.close(r))}
