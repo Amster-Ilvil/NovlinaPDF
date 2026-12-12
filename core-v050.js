@@ -1,5 +1,5 @@
 // NovlinaPDF: geometry-first extraction. no OCR or language guessing.
-export const VERSION='1.1.0';
+export const VERSION='1.1.1';
 const med=a=>{let b=[...a].sort((x,y)=>x-y);return b.length?(b[Math.floor((b.length-1)/2)]+b[Math.floor(b.length/2)])/2:10};
 const min=(a,k)=>Math.min(...a.map(x=>x[k])),max=(a,k)=>Math.max(...a.map(x=>x[k]));
 export const compact=s=>s.replace(/\s/gu,'');
@@ -260,16 +260,21 @@ function webSpaces(p,d){
 // Generated PDFs can paint long bold titles beyond the paper edge. Recover only the
 // proven same-column suffix, never indiscriminately extract off-page text.
 function recoverOverflowTitle(page,result,d,threshold){
-  const h=result.blocks[0];if(!h?.heading||!h.titleBold||h.box[3]<d.height-14||h.orientation!=='vertical')return;
+  const h=result.blocks[0];
+  // Quartz reprints flatten vertical glyphs and lose their bold font flag.
+  // Reopen only a signed, proven title column crossing the physical edge.
+  const quartz=!!(h?.headingEvidence==='quartz-title-grid'&&result.quartzGrid&&h.box[3]>=d.height);
+  if(!h?.heading||(!h.titleBold&&!quartz)||h.box[3]<d.height-14||h.orientation!=='vertical')return;
   try{
     // A one-cell gap at the edge is allowed *only* when MuPDF already
     // returned that same title tail with ordinary clipping. Do not widen
     // clip=no into a path for unrelated or deliberately clipped text.
     const edgeGap=h.box[3]<d.height-2;
-    const u=edgeGap?d:collect(page,threshold,true,true);if(!edgeGap)snapWebNarrowGlyphs(u);
+    const u=edgeGap?d:collect(page,threshold,true,true);if(quartz&&!restoreQuartzGrid(u))return;
+    if(!edgeGap)snapWebNarrowGlyphs(u);
     const glyph=Math.max(1,h.box[2]-h.box[0]);
     const same=c=>c.w===1&&Math.abs(c.dir[1])>.9&&Math.abs(c.x-h.box[0])<.8&&Math.abs(c.size-glyph)<.4&&c.y>=h.box[1]-.8;
-    const chars=u.chars.filter(c=>same(c)&&c.bold).sort((a,b)=>a.y-b.y||a.order-b.order);
+    const chars=u.chars.filter(c=>same(c)&&(quartz||c.bold)).sort((a,b)=>a.y-b.y||a.order-b.order);
     if(!chars.length||chars.length>256||!chars.some(c=>c.y>=d.height))return;
     for(let i=1;i<chars.length;i++)if(chars[i].y-chars[i-1].y<glyph*.45||chars[i].y-chars[i-1].y>glyph*3.1)return;
     const candidate={...h,text:chars.map(c=>c.c).join(''),box:[h.box[0],chars[0].y,h.box[2],chars.at(-1).y+glyph]};
@@ -277,7 +282,7 @@ function recoverOverflowTitle(page,result,d,threshold){
     const visible=compact(h.text),full=compact(candidate.text);if(!single.webGrid||!full.startsWith(visible)||full.length<=visible.length||full.length-visible.length>160)return;
     const a=scanJapaneseQuotes(h.text),b=scanJapaneseQuotes(candidate.text);
     if(b.issues.length||b.stack.length||(a.issues.length>0)||candidate.text.includes('\ufffd'))return;
-    h.overflowTitle={addedChars:[...full.slice(visible.length)].length,originalLength:h.text.length,source:'same-bold-column-clip-no'};
+    h.overflowTitle={addedChars:[...full.slice(visible.length)].length,originalLength:h.text.length,source:quartz?'same-quartz-title-column-clip-no':'same-bold-column-clip-no'};
     h.text=candidate.text;h.box=candidate.box;
   }catch{/* keep the visible title if exact source evidence is unavailable */}
 }

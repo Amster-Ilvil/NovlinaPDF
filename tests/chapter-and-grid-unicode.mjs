@@ -49,3 +49,21 @@ for(const mixed of [false,true]){
   assert.ok(epub.get('EPUB/s0.xhtml').includes('<p>'+expected+'</p>'));assert.ok([...zip.values()][0].includes(expected));
 }
 console.log('PASS: exact ordinal heading boundaries in reader/EPUB/chapter TXT; duplicate titles, prose negatives; supplementary grid characters and damage coordinates before/after spaces.');
+
+// Flattened Quartz titles have no bold flag. Only their proven title column
+// may read the contiguous off-paper suffix; never recover adjacent prose.
+{
+  const title='東'.repeat(36),suffix='方（前書き）';
+  const pdf=(start=111.33,gap=0)=>({getBounds:()=>[0,0,841.89,595.28],
+    toStructuredText:opts=>({destroy(){},walk(cb){const emit=(c,x,y)=>{cb.beginLine([],0,[1,0]);cb.onChar(c,[x,y],{isBold:()=>false,destroy(){}},14,[x,y,x+14,y,x,y+14,x+14,y+14])};
+      [...title+(opts.includes('clip=no')?suffix:'')].forEach((c,i)=>emit(c,741.35,start+14*i+(i>=36?gap:0)));
+      for(const [i,c] of [...'物語が続く。'].entries())emit(c,673.31,97.36+14*i);
+      if(opts.includes('clip=no'))emit('外',673.31,97.36+14*40);
+    }})});
+  const good=extractPage(pdf(),33,{webProfile:true});
+  assert.equal(good.blocks[0].text,title+suffix);
+  assert.equal(good.blocks[0].overflowTitle.source,'same-quartz-title-column-clip-no');
+  assert.ok(!good.blocks.some(b=>b.text.includes('外')));
+  assert.equal(extractPage(pdf(111.36),33,{webProfile:true}).blocks[0].overflowTitle,undefined);
+  assert.equal(extractPage(pdf(111.33,70),33,{webProfile:true}).blocks[0].overflowTitle,undefined);
+}
