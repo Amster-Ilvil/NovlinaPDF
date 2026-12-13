@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';import fs from 'node:fs';import {inflateRawSync} from 'node:zlib';import http from 'node:http';import path from 'node:path';import {chromium} from 'playwright-core';import * as mupdf from 'mupdf';import {extractPage,formatBlocks,formatDocument,tracks,splitY,parseRanges,compact,reviewFormattedBoundaries,scanJapaneseQuotes,applyBoundaryReview,reviewProcessingKey} from '../site/core.mjs';import {makeEpub} from '../site/epub.mjs';
 function pdf(streams){const objs=['<< /Type /Catalog /Pages 2 0 R >>','', '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];const ids=[];for(const s of streams){const n=objs.length+1;ids.push(n);objs.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 420] /Resources << /Font << /F1 3 0 R >> >> /Contents '+(n+1)+' 0 R >>','<< /Length '+Buffer.byteLength(s)+' >>\nstream\n'+s+'\nendstream')}objs[1]='<< /Type /Pages /Count '+ids.length+' /Kids ['+ids.map(i=>i+' 0 R').join(' ')+'] >>';let str='%PDF-1.4\n',off=[0];for(let i=0;i<objs.length;i++){off.push(Buffer.byteLength(str));str+=(i+1)+' 0 obj\n'+objs[i]+'\nendobj\n'}const x=Buffer.byteLength(str);str+='xref\n0 '+off.length+'\n0000000000 65535 f \n'+off.slice(1).map(o=>String(o).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size '+off.length+' /Root 1 0 R >>\nstartxref\n'+x+'\n%%EOF\n';return Buffer.from(str)}
 const letter=(c,x,y)=>`BT /F1 12 Tf 1 0 0 1 ${x} ${y} Tm (${c}) Tj ET\n`;const vert=Array.from('ABCD').map((c,i)=>letter(c,240,370-i*18)).join('')+Array.from('EFGH').map((c,i)=>letter(c,220,370-i*18)).join('');const book=pdf(['0.7 g 20 20 260 380 re f BT /F1 12 Tf 25 370 Td (COVER EXCLUDED) Tj ET','BT /F1 12 Tf 25 370 Td (Sample body) Tj 0 -20 Td (Second line) Tj ET',vert,'0.5 g 20 20 260 380 re f BT /F1 12 Tf 25 370 Td (ILLUSTRATION EXCLUDED) Tj ET']);const doc=mupdf.Document.openDocument(new Uint8Array(book),'application/pdf');let p=doc.loadPage(1);let r=extractPage(p,2);p.destroy();assert.equal(r.orientation,'horizontal');assert.equal(compact(r.blocks.map(x=>x.text).join('')),'SamplebodySecondline');p=doc.loadPage(2);r=extractPage(p,3,{direction:'vertical'});p.destroy();assert.deepEqual(r.blocks.map(x=>x.text),['ABCD','EFGH']);doc.destroy();assert.deepEqual([...parseRanges('1,3-4',4)],[1,3,4]);assert.throws(()=>parseRanges('5',4));const cells=[];for(const y0 of [20,240])for(let col=0;col<4;col++)for(let row=0;row<12;row++)cells.push({x:100+20*col,y:y0+10*row,x0:100+20*col,x1:110+20*col,y0:y0+10*row,y1:y0+10*row+8,size:10});assert.ok(splitY(cells,300,400,'auto')!==null);assert.equal(splitY(cells,300,400,'off'),null);
+const tiny='BT /F1 5 Tf 25 300 Td (small letters) Tj ET';
+const raster='q 270 0 0 350 15 35 cm BI /W 1 /H 1 /CS /DeviceGray /BPC 8 /F /ASCIIHexDecode ID 88> EI Q';
+const plate=raster+' ',fullRaster=plate.replace('270 0 0 350 15 35','300 0 0 420 0 0');
+const hiddenText=letter('Hidden sample',40,200).replace('BT ','BT 3 Tr ');
 const out='qa-output';fs.mkdirSync(out,{recursive:true});const server=http.createServer((req,res)=>{const pathname=decodeURIComponent(new URL(req.url,'http://127.0.0.1').pathname),rel=pathname==='/'?'index.html':pathname.slice(1),file=path.resolve(process.env.NOVLINA_STATIC_ROOT||'dist',rel);if(!file.startsWith(path.resolve(process.env.NOVLINA_STATIC_ROOT||'dist')+path.sep)||!fs.existsSync(file)||!fs.statSync(file).isFile()){res.writeHead(404);return res.end()}const ct={'.html':'text/html; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.js':'text/javascript; charset=utf-8','.wasm':'application/wasm'}[path.extname(file)]||'application/octet-stream';res.setHeader('Content-Type',ct);fs.createReadStream(file).pipe(res)});await new Promise(r=>server.listen(0,'127.0.0.1',r));const url=process.env.NOVLINA_LIVE_URL||`http://127.0.0.1:${server.address().port}/`;const executablePath=process.env.CHROME_PATH||['/usr/bin/google-chrome','/usr/bin/chromium','/usr/bin/chromium-browser'].find(fs.existsSync);const browser=await chromium.launch({executablePath,headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});try{const page=await browser.newPage({viewport:{width:1440,height:1120},acceptDownloads:true});const errors=[],external=[],moduleRequests=[];page.on('pageerror',e=>{errors.push(String(e));console.log('PAGE ERROR',String(e))});page.on('console',m=>console.log('BROWSER',m.type(),m.text()));page.on('requestfailed',r=>console.log('FAILED REQUEST',r.url(),r.failure()));page.on('response',r=>console.log('RESPONSE',r.status(),r.url()));page.on('request',req=>{moduleRequests.push(new URL(req.url()).pathname);if(!req.url().startsWith(url)&&!req.url().startsWith('blob:'))external.push(req.url())});await page.goto(process.env.NOVLINA_LIVE_URL?new URL('index.html?revision='+encodeURIComponent(process.env.GITHUB_SHA||'live'),url).href:url);await page.locator('#file').setInputFiles({name:'synthetic.pdf',mimeType:'application/pdf',buffer:book});await page.waitForFunction(()=>!document.querySelector('#run').disabled||document.querySelector('#status').classList.contains('error')).catch(async e=>{console.log('STATUS',await page.locator('#status').innerText());throw e});assert.ok(await page.locator('#run').isEnabled(),await page.locator('#status').innerText());await page.locator('#tag-open').click();await page.waitForFunction(()=>document.querySelectorAll('#tag-grid img').length===4);// Reassigning a cover is not an explicit exclusion of the old page.
 await page.locator('#tag-grid [data-page="2"] select').selectOption('cover');
 await page.locator('#tag-grid [data-page="1"] select').selectOption('cover');
@@ -22,16 +26,12 @@ const inspectZero=async(streams,skip='')=>{
   for(const fmt of ['epub','chapters','txt','raw'])assert.ok(await page.locator('[data-format='+fmt+']').isDisabled());
   return [msg,await emptyEvidence()];
 };
-const tiny='BT /F1 5 Tf 25 300 Td (small letters) Tj ET';
-const raster='q 270 0 0 350 15 35 cm BI /W 1 /H 1 /CS /DeviceGray /BPC 8 /F /ASCIIHexDecode ID 88> EI Q';
 let [msg,diag]=await inspectZero([tiny,raster,'']);
 assert.match(msg,/字号阈值/);assert.match(msg,/本工具不执行 OCR/);assert.deepEqual(diag.emptyReasons,{'below-threshold':1,'image-no-text':1,'no-detected-text':1});
 [msg,diag]=await inspectZero([letter('Visible letters',50,250)],'1');assert.match(msg,/所有页面均已标记为非正文/);assert.deepEqual(diag.emptyReasons,{});
 console.log('PASS: real PDF/no-body diagnostics separate raster, blank or vector, threshold and exclusion; evidence only for zero text.');
 // Full-page scans with hidden OCR can be accurate or noisy. Surface the
 // overlap in a single review window, without dropping any text by default.
-const plate=raster+' ',fullRaster=plate.replace('270 0 0 350 15 35','300 0 0 420 0 0');
-const hiddenText=letter('Hidden sample',40,200).replace('BT ','BT 3 Tr ');
 const mixedBook=pdf([fullRaster+hiddenText,plate+letter('Small image',30,310),fullRaster,fullRaster+tiny,fullRaster+letter('Visible sample',40,205)]);
 await page.locator('#file').setInputFiles({name:'mixed.pdf',mimeType:'application/pdf',buffer:mixedBook});
 await page.locator('#run:enabled').click();await page.locator('[data-format=json]:enabled').waitFor();
@@ -183,7 +183,7 @@ for(const test of [
 const headingGuard=makeReview(['「未完','第一章','続き」']);headingGuard.formatted[1].heading=true;assert.equal(reviewFormattedBoundaries(headingGuard.pages,headingGuard.formatted).length,3);
 console.log('PASS: three-fragment closure, conservative scored review, manual merge/keep, structural and new-speaker guards');
 
-// Verified illustration bridges require a single pure, explicitly retained image.
+// Explicit illustration tags require a single verified pure image.
 const imageLeft=R('「未完の台詞',1),imageRight=R('続き」',3),filler1=R('次の文章。',3),filler2=R('別の文章。',3);
 const imagePages=[{page:1,blocks:[imageLeft]},{page:2,skipped:true,pureIllustration:true,blocks:[]},{page:3,blocks:[imageRight,filler1,filler2]}];
 const imageFmt=[Q(imageLeft.text,1,0),Q(imageRight.text,3,1),Q(filler1.text,3,2),Q(filler2.text,3,3)];
@@ -195,6 +195,52 @@ assert.equal(reviewFormattedBoundaries(gapImagePages,imageFmt.map(b=>b.page===3?
 const anchorBlob=await makeEpub(bridged,{images:[{page:2,cover:false,bytes:new Uint8Array([255,216,255,217])}],compress:false});
 const anchorBytes=Buffer.from(await anchorBlob.arrayBuffer());assert.ok(anchorBytes.includes(Buffer.from('<p>「未完の台詞<span class="illustration"><img src="image-0.jpg" alt="插图"/></span>続き」</p>')));
 console.log('PASS: single pure-image bridge, blocked non-illustrations and multiple gaps, exact EPUB inline anchor');
+
+// An untagged full-page raster between vertical writing regions is not a
+// missing text page. Keep the physical source and the next paragraph intact.
+{
+  const inspect=stream=>{
+    const d=mupdf.Document.openDocument(new Uint8Array(pdf(['',stream,''])),'application/pdf');
+    const p=d.loadPage(1);
+    try{return extractPage(p,2)}finally{p.destroy();d.destroy()}
+  };
+  const art=inspect(fullRaster);
+  assert.equal(art.fullPageImageOnly,true);
+  assert.equal(art.noBodyReason,'image-no-text');
+  assert.ok(!art.skipped);
+  const L='「この地図を先生にも見て貰',R1='おうか？」',next='窓の外は雨だった。';
+  const lower=(text,x)=>({...R(text,1),part:'bottom',box:[x,317, x+11,533],region:[0,300,420,595]});
+  const upper=(text,x,y=81)=>({...R(text,3),part:'top',box:[x,y,x+11,297],region:[0,0,420,300]});
+  const bridge=(mid=art,first=upper(R1,351),tail=lower(L,63))=>formatDocument([
+    {page:1,blocks:[lower('昨日の記録。',99),lower('今日の記録。',81),tail]},
+    mid,
+    {page:3,blocks:[first,upper(next,333,91),upper('明日は晴れ。',315),upper('また後で。',297)]}
+  ]);
+  const auto=bridge();
+  assert.equal(auto[2].text,L+R1);
+  assert.deepEqual(auto[2].source,[2,3]);
+  assert.deepEqual(auto[2].imageBreaks,[{page:2,offset:L.length}]);
+  assert.equal(auto[3].text.trim(),next);
+  const noImages=Buffer.from(await (await makeEpub(auto,{compress:false})).arrayBuffer());
+  assert.ok(noImages.includes(Buffer.from('<p>'+L+R1+'</p>')));
+  assert.ok(!noImages.includes(Buffer.from('<img ')));
+  const tagged=bridge({page:2,blocks:[],skipped:true,pureIllustration:true});
+  assert.deepEqual(tagged,auto);
+  for(const page of [inspect(''),inspect(plate),inspect(fullRaster+tiny),inspect(fullRaster+hiddenText),
+      {page:2,blocks:[],noBodyReason:'image-no-text'},{...art,skipped:true}]){
+    if(!page.skipped)assert.ok(!page.fullPageImageOnly);
+    assert.ok(!bridge(page).some(b=>b.imageBreaks));
+  }
+  for(const first of [upper(R1,351,91),{...upper(R1,351),leading:'　'},upper('　'+R1,351),
+      upper('「別の台詞」',351),upper('おうか？』',351),upper('おうか？',351),
+      {...upper(R1,351),part:'bottom'},{...upper(R1,351),heading:true}]){
+    assert.ok(!bridge(art,first).some(b=>b.imageBreaks));
+  }
+  assert.ok(!bridge(art,upper(R1,351),{...lower(L,63),part:'top'}).some(b=>b.imageBreaks));
+  assert.ok(!bridge(art,upper(R1,351),lower('「もう読みました」',63)).some(b=>b.imageBreaks));
+  console.log('PASS: verified raster-only gaps allow exact dialogue closure; glyphs, indentation, new speakers and real gaps block it');
+}
+
 
 const config={threshold:'8',direction:'auto',split:'auto',cover:2,pageTags:{2:'cover',4:'illustration',6:'exclude'},indent:true,filterNotes:true};
 const key=(s=config,skip=[2,4,6],images=[4])=>reviewProcessingKey(s,new Set(skip),new Set(images));

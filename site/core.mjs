@@ -1,5 +1,5 @@
 // NovlinaPDF: geometry-first extraction. no OCR or language guessing.
-export const VERSION='1.1.4';
+export const VERSION='1.1.5';
 const med=a=>{let b=[...a].sort((x,y)=>x-y);return b.length?(b[Math.floor((b.length-1)/2)]+b[Math.floor(b.length/2)])/2:10};
 const min=(a,k)=>Math.min(...a.map(x=>x[k])),max=(a,k)=>Math.max(...a.map(x=>x[k]));
 export const compact=s=>s.replace(/\s/gu,'');
@@ -126,6 +126,13 @@ export function extractPage(page,no,{threshold=8,direction='auto',split='auto',w
     // entirely native-vertical page in the original orientation vote.
     webProfile?.legacy&&header&&verifiedPageNumber&&chars.length&&chars.every(c=>c.w===1&&Math.abs(c.dir[1])>.9)?'vertical':d.orientation,regions=y===null?[[0,d.quartzGrid?Math.max(d.height+14,max(chars,'y')+.1):d.height,'full']]:[[0,y,'top'],[y,d.height,'bottom']],blocks=[];for(const [a,b,part] of regions){const rr=chars.filter(c=>c.y>=a&&c.y<b),separate=orientation==='vertical'?suspectRows.filter(row=>row.every(c=>c.y>=a&&c.y<b)):[],separateIds=new Set(separate.flatMap(row=>row.map(c=>c.order)));for(const g of [...tracks(rr.filter(c=>!separateIds.has(c.order)),orientation),...separate]){const blockOrientation=separate.includes(g)?'horizontal':orientation;if(!webProfile&&blockOrientation==='vertical')orderGenericCell(g);const {text,damage}=groupContent(g,blockOrientation==='horizontal');if(!text)continue;const avg=g.reduce((s,c)=>s+c.size,0)/g.length;blocks.push({page:no,part,orientation:blockOrientation,text,box:[min(g,'x'),min(g,'y'),max(g,'x')+avg,max(g,'y')+avg],region:[0,a,d.width,b],...(webProfile?{titleBold:g.every(c=>c.bold===true)}:{}),damage})}}const result={page:no,width:d.width,height:d.height,orientation,...(!blocks.length&&!d.chars.length&&(d.rubySmall+d.otherSmall)>0?{noBodyReason:"below-threshold"}:{}),small:d.small,rubySmall:d.rubySmall,otherSmall:d.otherSmall,footer:removed,verifiedPageNumber,suspectPageNumber,header,split:y,blocks,...(d.quartzGrid?{quartzGrid:true}:{})};
   if(d.fullPageImage&&blocks.length)result.fullPageImageText=true;
+  // A filtered-empty page is not necessarily an illustration. Certify a
+  // full-page raster only in the absence of actual glyphs at *any* size,
+  // including those discarded as ruby, small print or running furniture.
+  if(d.fullPageImage&&!d.chars.length&&!d.rubySmall&&!d.otherSmall){
+    result.fullPageImageOnly=true;
+    result.noBodyReason='image-no-text';
+  }
   if(!webProfile&&suspectRows.length===1){
   const row=suspectRows[0],last=blocks.at(-1),size=med(row.map(c=>c.size));
   if(last?.text===rowText(row)&&last.orientation==='horizontal'&&Math.abs(last.box[1]-min(row,'y'))<.05&&
@@ -448,9 +455,13 @@ function boundaryContext(pages){
   function imageBridge(a,b){
     if(!a||!b||boundaryStructural(a)||boundaryStructural(b)||Number(b.page)!==lastPage(a)+2)return false;
     const image=pageMap.get(lastPage(a)+1),lp=pageMap.get(lastPage(a)),rp=pageMap.get(Number(b.page));
-    if(!image?.skipped||!image.pureIllustration||image.blocks.length||lp?.webMixed||rp?.webMixed||lp?.skipped||rp?.skipped)return false;
+    // Untagged plates may explain a physical gap, but do not implicitly
+    // add an EPUB image. Explicit exclusions always override auto evidence.
+    if(!image||image.blocks.length||!(image.skipped?image.pureIllustration:image.fullPageImageOnly)||
+       lp?.webMixed||rp?.webMixed||lp?.skipped||rp?.skipped)return false;
     const x=raw[a.source?.at(-1)],y=raw[b.source?.[0]];
-    if(!x||!y||x!==lp?.blocks.at(-1)||y!==rp?.blocks[0]||x.heading||y.heading)return false;
+    if(!x||!y||x!==lp?.blocks.at(-1)||y!==rp?.blocks[0]||x.heading||y.heading||
+       x.part==='top'||y.part==='bottom'||b.leading||/^\s/u.test(y.text)||startsQuote(b.text.trimStart()))return false;
     return geometry(a,b,true);
   }
   function indented(b){const y=raw[b.source?.[0]],top=tops.get(y?.page);return !!y&&(!!y.leading||(top!==undefined&&y.box[1]-top>=Math.max(5,(y.box[2]-y.box[0])*.65)))}

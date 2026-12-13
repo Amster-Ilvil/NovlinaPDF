@@ -105,12 +105,11 @@ AGPL-3.0 许可证|AGPL-3.0 ライセンス|AGPL-3.0 license
 共 {n} 页|全 {n} ページ|{n} pages
 跳至页码|ページ番号を指定|Jump to page number
 跳转|移動|Go
-放大|拡大|Enlarge
 放大原页|原本を拡大|Enlarge source page
 关闭大图|拡大表示を閉じる|Close enlarged image
 查看原页|原本を表示|View source page
-单击选择，双击放大 · 页码回车跳转 · 缩略图 ← → 翻组，回车下一组|クリックで選択、ダブルクリックで拡大 · ページ番号は Enter で確定 · サムネイルは ← → で移動、Enter で次の組へ|Click to select, double-click to enlarge · Enter to jump · Thumbnails: ← → switch groups, Enter for next
-点击选择页面，双击放大|クリックで選択、ダブルクリックで拡大|Click to select; double-click to enlarge
+单击选择，双击或按 Z 放大 · 页码回车跳转 · 缩略图 ← → 翻组，回车下一组|クリックで選択、ダブルクリックまたは Z で拡大 · ページ番号は Enter で確定 · サムネイルは ← → で移動、Enter で次の組へ|Click to select, double-click or press Z to zoom · Enter to jump · Thumbnails: ← → switch groups, Enter for next
+点击选择，双击或按 Z 放大|クリックで選択、ダブルクリックまたは Z で拡大|Click to select; double-click or press Z to zoom
 第 {page} 页|{page} ページ|Page {page}
 正在生成本组缩略图…|サムネイルを生成中…|Generating thumbnails…
 缩略图不可用 · 点击查看|サムネイルなし・クリックで表示|Thumbnail unavailable · click to view
