@@ -1,5 +1,5 @@
 // NovlinaPDF: geometry-first extraction. no OCR or language guessing.
-export const VERSION='1.1.2';
+export const VERSION='1.1.3';
 const med=a=>{let b=[...a].sort((x,y)=>x-y);return b.length?(b[Math.floor((b.length-1)/2)]+b[Math.floor(b.length/2)])/2:10};
 const min=(a,k)=>Math.min(...a.map(x=>x[k])),max=(a,k)=>Math.max(...a.map(x=>x[k]));
 export const compact=s=>s.replace(/\s/gu,'');
@@ -606,7 +606,7 @@ export function formatDocument(pages,options={}){
 
 // The supported PDF template emits author notes as explicit, bold episode headings on separate
 // physical pages. Never infer notes from prose or delete a bare chapter title.
-export function filterChapterNotes(pages,{enabled=true,webProfile=false,verifiedCoverTitle=null,verifiedCoverAuthor=null}={}){
+export function filterChapterNotes(pages,{enabled=true,webProfile=false,verifiedCoverTitle=null,verifiedCoverAuthor=null,readSkippedNotice=null}={}){
   const records=[];
   if(!enabled||!webProfile)return {pages,records};
   const normalize=s=>compact(String(s||'').normalize('NFKC'));
@@ -650,17 +650,22 @@ export function filterChapterNotes(pages,{enabled=true,webProfile=false,verified
   // episode title. Verify a fresh body start immediately after a short,
   // explicit preface. Never search forward for the end of an unnamed note.
   function untitledStart(notice,p,body){
-    if(notice?.page!==2||p.page!==3||body?.page!==4||!verifiedCoverTitle||
-       ![notice,p,body].every(q=>!q.skipped&&webDimensions(q)&&q.webGrid&&q.verifiedPageNumber===String(q.page-1)))return false;
-    const fields=noticeFields(notice,verifiedCoverTitle,verifiedCoverAuthor,pages.at(-1));
-    if(!fields||fields.prefixOnly||fields.title!==normalizeWebMatter(verifiedCoverTitle))return false;
+    const grid=q=>q&&!q.skipped&&webDimensions(q)&&q.webGrid&&q.verifiedPageNumber===String(q.page-1);
+    if(notice?.page!==2||p.page!==3||body?.page!==4||!verifiedCoverTitle||!grid(p)||!grid(body))return false;
     const at=(b,x)=>b?.orientation==='vertical'&&!b.titleBold&&!b.heading&&
       Math.abs(b.box[0]-x)<.3&&Math.abs(b.box[2]-b.box[0]-14)<.3&&
       (Math.abs(b.box[1]-111.36)<.2||Math.abs(b.box[1]-125.36)<.2);
     const h=p.blocks[0];
-    return h.titleBold&&h.orientation==='vertical'&&Math.abs(h.box[0]-741.35)<.3&&Math.abs(h.box[1]-125.33)<.2&&
+    const starts=h.titleBold&&h.orientation==='vertical'&&Math.abs(h.box[0]-741.35)<.3&&Math.abs(h.box[1]-125.33)<.2&&
       at(p.blocks[1],673.31)&&p.blocks.slice(1).every(b=>b.orientation==='vertical'&&!b.titleBold&&b.box[0]>129.5)&&
       at(body.blocks[0],673.31)&&at(body.blocks[1],650.64)&&body.blocks.every(b=>!b.heading&&!b.titleBold);
+    if(!starts)return false;
+    // A manual exclusion is not evidence of a notice. Verify the original
+    // P2 only for this exact P3/P4 layout; never restore it to output pages.
+    const proof=notice.skipped?readSkippedNotice?.():notice;
+    if(proof?.page!==2||!grid(proof))return false;
+    const fields=noticeFields(proof,verifiedCoverTitle,verifiedCoverAuthor,pages.at(-1));
+    return !!fields&&!fields.prefixOnly&&fields.title===normalizeWebMatter(verifiedCoverTitle);
   }
   const out=pages.slice();
   for(let i=0;i<pages.length;i++){

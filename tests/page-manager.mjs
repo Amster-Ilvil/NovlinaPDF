@@ -45,6 +45,23 @@ try{
  await p.locator('#file').setInputFiles({name:'fresh-three.pdf',mimeType:'application/pdf',buffer:pdf(3)});await p.locator('#tag-open:enabled').waitFor();await p.locator('#tag-open').click();
  await p.locator('#tag-grid .tag-card').nth(2).locator('img').waitFor();assert.equal(await p.locator('.tag-card').count(),3);assert.equal((await p.locator('#page-total').textContent()).replace(/\s/gu,''),'/3');assert.equal(await p.locator('.tag-card[data-kind="cover"],.tag-card[data-selected="true"]').count(),0);
  assert.ok(await p.evaluate(start=>__jobs.slice(start).some(([k,pages])=>k==='thumbnails'&&pages.includes(1)),previousJobs),'never reuse a previous PDF inside a new document');
+ // A direct dropdown edit finishes that one page, not every pending checkbox.
+ // A failed edit must leave its selection available for a retry.
+ await p.locator('#tag-jump-page').fill('1');await p.locator('#tag-jump').click();
+ const card=n=>p.locator('.tag-card[data-page="'+n+'"]');
+ await card(2).locator('input').check();
+ await p.locator('#skip').evaluate(el=>{el.value='99'});
+ await card(1).locator('select').selectOption('cover');
+ assert.equal(await card(1).getAttribute('data-kind'),'body');
+ assert.equal(await card(1).getAttribute('data-selected'),'true');
+ await p.locator('#skip').evaluate(el=>{el.value=''});
+ await card(1).locator('select').selectOption('cover');
+ assert.equal(await card(1).getAttribute('data-kind'),'cover');
+ assert.equal(await card(2).getAttribute('data-selected'),'true');
+ await card(3).locator('input').check();
+ await p.locator('#tag-quick [data-kind="illustration"]').click();
+ assert.equal(await p.locator('#cover').inputValue(),'1','do not overwrite a completed cover in the next batch');
+ assert.equal(await p.locator('#images').inputValue(),'2,3');
  assert.equal(blocked,0,'no external requests or upload attempts');
  console.log('PASS: 4693 physical pages, bounded 12-card/3-thumbnail windows, last-page jump, full-size double-click and touch controls, Escape, four tags, no unsolicited processing.');
 }finally{await browser?.close();await new Promise(r=>server.close(r))}

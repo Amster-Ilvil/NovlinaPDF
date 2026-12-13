@@ -176,3 +176,33 @@ keepBare({2:{blocks:[vertical('別の段落。',673.31),vertical('遠くの段�
 keepBare({},{...shortSettings,verifiedCoverTitle:'別の本'});
 keepBare({},{...shortSettings,enabled:false});
 console.log('PASS: verified bare preface removes one page only, never untitled story or ambiguous continuation');
+
+// P2 can be tagged before processing. Never use a tag as positive proof;
+// only a separately verified notice may support the same P3/P4 boundary.
+{
+ const excluded={page:2,skipped:true,blocks:[]};
+ const input=[excluded,bare,untitled];
+ let probes=0;
+ const opts={...shortSettings,readSkippedNotice:()=>{probes++;return leadNotice}};
+ const result=filterChapterNotes(input,opts);
+ assert.equal(probes,1);
+ assert.equal(result.pages[0],excluded);
+ assert.deepEqual(result.pages[0].blocks,[]);
+ assert.deepEqual(result.pages.slice(1),isShort.pages.slice(1));
+ assert.deepEqual(result.records,[isShort.records[0]]);
+ assert.equal(result.records[0].fromPage,3);
+ for(const proof of [null,excluded,{...leadNotice,page:1},{...leadNotice,verifiedPageNumber:null},
+   {...leadNotice,webGrid:false},{...leadNotice,blocks:noNotice.blocks}]){
+   keepBare({0:excluded},{...shortSettings,readSkippedNotice:()=>proof});
+ }
+ keepBare({0:excluded});
+ keepBare({0:excluded},{...opts,verifiedCoverTitle:'別の本'});
+ assert.equal(probes,2);
+ keepBare({0:excluded,1:{verifiedPageNumber:null}},opts);
+ keepBare({0:excluded,2:{skipped:true}},opts);
+ keepBare({0:excluded,2:{blocks:[vertical('続き',741.35),vertical('同じ段落。',718.67)]}},opts);
+ keepBare({0:excluded},{...opts,enabled:false});
+ filterChapterNotes(tinyWork,opts);
+ assert.equal(probes,2);
+ console.log('PASS: manually excluded P2 provides signed notice evidence only, with no output or relaxed boundaries');
+}
