@@ -376,7 +376,7 @@ function webFormat(bs,geom,indent){let out=[];for(let i=0;i<bs.length;i++){const
 function formatDocumentBase(pages,{indent=true,webProfile=false}={}){
   const all=pages.flatMap(p=>p.blocks);
   if(!webProfile)return formatBlocks(all,{indent});
-  const first=pages.findIndex(p=>p.webGrid&&p.blocks[0]?.heading);
+  const first=pages.findIndex(p=>p.webGrid&&(p.blocks[0]?.heading||p.webBodyStart));
   if(first<0&&!pages.some(p=>p.webMixed))return formatBlocks(all,{indent});
   const out=[];let offset=0,run=[],mode=null;
   const flush=()=>{
@@ -646,6 +646,22 @@ export function filterChapterNotes(pages,{enabled=true,webProfile=false,verified
     }
     return false;
   };
+  // Some signed short stories reserve the title columns but print no
+  // episode title. Verify a fresh body start immediately after a short,
+  // explicit preface. Never search forward for the end of an unnamed note.
+  function untitledStart(notice,p,body){
+    if(notice?.page!==2||p.page!==3||body?.page!==4||!verifiedCoverTitle||
+       ![notice,p,body].every(q=>!q.skipped&&webDimensions(q)&&q.webGrid&&q.verifiedPageNumber===String(q.page-1)))return false;
+    const fields=noticeFields(notice,verifiedCoverTitle,verifiedCoverAuthor,pages.at(-1));
+    if(!fields||fields.prefixOnly||fields.title!==normalizeWebMatter(verifiedCoverTitle))return false;
+    const at=(b,x)=>b?.orientation==='vertical'&&!b.titleBold&&!b.heading&&
+      Math.abs(b.box[0]-x)<.3&&Math.abs(b.box[2]-b.box[0]-14)<.3&&
+      (Math.abs(b.box[1]-111.36)<.2||Math.abs(b.box[1]-125.36)<.2);
+    const h=p.blocks[0];
+    return h.titleBold&&h.orientation==='vertical'&&Math.abs(h.box[0]-741.35)<.3&&Math.abs(h.box[1]-125.33)<.2&&
+      at(p.blocks[1],673.31)&&p.blocks.slice(1).every(b=>b.orientation==='vertical'&&!b.titleBold&&b.box[0]>129.5)&&
+      at(body.blocks[0],673.31)&&at(body.blocks[1],650.64)&&body.blocks.every(b=>!b.heading&&!b.titleBold);
+  }
   const out=pages.slice();
   for(let i=0;i<pages.length;i++){
     const p=pages[i],b=p.blocks[0],info=note(b);
@@ -668,6 +684,13 @@ export function filterChapterNotes(pages,{enabled=true,webProfile=false,verified
     // and *all* possible narrative rather than looking ahead for a terminator.
     const following=pages[i+1];
     if(!info.base&&following&&(following.page!==p.page+1||!provedTitle(following))){
+      if(info.kind==='preface'&&untitledStart(pages[i-1],p,following)){
+        records.push({kind:info.kind,title:b.text,fromPage:p.page,toPage:p.page,blocks:p.blocks.length,
+          characters:[...compact(p.blocks.map(q=>q.text).join(''))].length,reason:'verified-untitled-story-start'});
+        out[i]={...p,skipped:true,noteFiltered:true,blocks:[]};
+        out[i+1]={...following,webBodyStart:true};
+        continue;
+      }
       records.push({kind:info.kind,title:b.text,fromPage:p.page,toPage:p.page,blocks:0,characters:0,retained:true,reason:'unnamed-note-without-immediate-boundary'});
       continue;
     }
@@ -813,7 +836,7 @@ function filterWebPdfMatter(pages,verifiedCoverTitle,verifiedCoverAuthor){
     // A later titled chapter is NOT evidence that the intervening untitled
     // pages are still a synopsis. Even if they use the template's grid and
     // page numbers, they may be an entire short story. Never consume them.
-    const boundary=next?.page===3&&(isChapter(next)||(next.noteFiltered&&after?.page===4&&isChapter(after)));
+    const boundary=next?.page===3&&(isChapter(next)||(next.noteFiltered&&after?.page===4&&(isChapter(after)||after.webBodyStart)));
     if(boundary&&!fields.prefixOnly&&!noticePage.blocks.slice(fields.end).some(b=>b.heading||b.titleBold))
       remove([noticeIndex],0,'web-front-matter','verified-pdfnovels-notice');
     else{

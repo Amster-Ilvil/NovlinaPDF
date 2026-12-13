@@ -130,6 +130,7 @@ AGPL-3.0 许可证|AGPL-3.0 ライセンス|AGPL-3.0 license
 选择第 {page} 页|{page} ページを選択|Select page {page}
 第 {page} 页缩略图|{page} ページのサムネイル|Thumbnail of page {page}
 查看第 {page} 页原图|{page} ページの原本を表示|View source page {page}
+范围含筛选外的页面，未添加。请修改范围或切换到全部页面。|絞り込み対象外のページを含むため追加しませんでした。範囲を変更するか、全ページに切り替えてください。|No pages added. The range includes pages outside the filter. Adjust it or switch to all pages.
 已加入选择：{n} 页|{n} ページを選択に追加しました|Added {n} pages to the selection
 标签已应用到 {n} 页|{n} ページに分類を適用しました|Applied the tag to {n} pages
 点击缩略图查看原页；少文字提示仅供人工复核，不会自动排除。|サムネイルをクリックして原本を確認できます。文字が少ないページも自動除外されません。|Click a thumbnail to inspect the source. Low-text pages are flagged for review, not excluded automatically.

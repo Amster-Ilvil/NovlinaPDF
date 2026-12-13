@@ -144,3 +144,35 @@ console.log('PASS: preserve inserted or replaced imprint/body text, wrong title 
  }
  console.log('PASS: signed same-position wave variant requires cover/author/colophon/code; preserves all synopsis paragraphs and original glyphs');
 }
+
+// A short story has no printed chapter title. Both its short, explicit
+// preface and the story itself start three columns in from the right.
+const sized=p=>({...p,width:841.89,height:595.28});
+const leadNotice=sized(grid(2,notice.blocks));
+const bare=sized(grid(3,[title('（前書き）'),vertical('読者の皆さんへ。',673.31)]));
+const untitled=sized(grid(4,[vertical('物語の始まり。',673.31),vertical('次の段落。',650.64)]));
+const shortSettings={...settings,verifiedCoverTitle:cover.blocks[0].text};
+const tinyWork=[leadNotice,bare,untitled];
+const isShort=filterChapterNotes(tinyWork,shortSettings);
+assert.deepEqual(isShort.pages.filter(p=>p.skipped).map(p=>p.page),[2,3]);
+assert.deepEqual(isShort.pages[2].blocks,untitled.blocks);
+assert.ok(isShort.pages[2].webBodyStart);
+assert.ok(!untitled.webBodyStart&&!bare.skipped);
+assert.equal(isShort.records[0].toPage,3);
+const keepBare=(changes={},opts=shortSettings)=>{
+  const source=tinyWork.map((p,i)=>({...p,...changes[i]}));
+  const out=filterChapterNotes(source,opts).pages;
+  assert.deepEqual(out[1].blocks,source[1].blocks);
+  assert.deepEqual(out[2].blocks,source[2].blocks);
+  assert.ok(!out[2].webBodyStart);
+};
+keepBare({0:{blocks:noNotice.blocks}});
+keepBare({1:{verifiedPageNumber:null}});
+keepBare({1:{blocks:[...bare.blocks,vertical('続き',83.71)]}});
+keepBare({2:{verifiedPageNumber:'9'}});
+keepBare({2:{skipped:true}});
+keepBare({2:{blocks:[vertical('続き',741.35),vertical('同じ段落。',718.67)]}});
+keepBare({2:{blocks:[vertical('別の段落。',673.31),vertical('遠くの段落。',605.28)]}});
+keepBare({},{...shortSettings,verifiedCoverTitle:'別の本'});
+keepBare({},{...shortSettings,enabled:false});
+console.log('PASS: verified bare preface removes one page only, never untitled story or ambiguous continuation');

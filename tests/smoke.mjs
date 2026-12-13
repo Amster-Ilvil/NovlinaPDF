@@ -53,6 +53,34 @@ const taggedSummary=await emptyEvidence();
 assert.deepEqual(taggedSummary.fullPageImageTextPages,[]);assert.equal(taggedSummary.skipped,2);
 assert.ok(await imageReview.isHidden());assert.equal((await page.locator('#text').textContent()).trim(),'Small image');
 console.log('PASS: image + text overlap reported in three languages, one-click filtered review, no exclusion without explicit tagging');
+// Non-candidates from another filter must never become illustrations by
+// accident. Checkbox selections may span groups; "select this group" is exact.
+const many=pdf(Array.from({length:27},(_,i)=>(i%2?plate:fullRaster)+letter('Item '+(i+1),40,200)));
+await page.locator('#file').setInputFiles({name:'groups.pdf',mimeType:'application/pdf',buffer:many});
+await page.locator('#run:enabled').click();await imageReview.waitFor();
+await page.locator('#tag-open').click();await page.locator('#tag-grid [data-page="2"] input').check();
+const filter=page.locator('#tag-filter'),chooseBody=page.locator('#tag-quick [data-kind="body"]');
+await filter.selectOption('image-text');assert.ok(await chooseBody.isDisabled());
+await page.locator('#tag-range').fill('1-3');await page.locator('#tag-select-range').click();
+assert.ok(await chooseBody.isDisabled());assert.match(await page.locator('#tag-message').textContent(),/未添加/);
+await page.locator('#tag-grid [data-page="1"] input').check();await page.locator('#tag-next').click();
+await page.locator('#tag-grid [data-page="27"] input').check();
+assert.match(await page.locator('#tag-count').textContent(),/已选 2 页/);
+await page.locator('#tag-prev').click();assert.ok(await page.locator('#tag-grid [data-page="1"] input').isChecked());
+await page.locator('#tag-select-all').click();assert.match(await page.locator('#tag-count').textContent(),/已选 12 页/);
+await page.locator('#tag-quick [data-kind="illustration"]').click();
+await page.locator('#tag-next').click();assert.equal(await page.locator('#tag-grid .tag-card').count(),2);
+await page.locator('#tag-close').click();assert.equal(await page.locator('#images').inputValue(),'1,3,5,7,9,11,13,15,17,19,21,23');
+await page.locator('#run:enabled').click();await imageReview.waitFor();
+const remaining=await emptyEvidence();assert.deepEqual(remaining.fullPageImageTextPages,[25,27]);
+assert.equal(remaining.body,15);assert.equal(remaining.reused,15);assert.match(await page.locator('#text').textContent(),/Item 2\s/);
+await page.locator('#threshold').fill('13');await page.locator('#threshold').blur();
+assert.ok(await imageReview.isHidden());assert.equal(await page.locator('#metrics').textContent(),'');
+await page.locator('#tag-open').click();assert.ok(await filter.locator('[value="image-text"]').isDisabled());
+await filter.selectOption('body');await page.locator('#tag-grid [data-page="2"] input').check();
+await page.locator('#tag-grid [data-page="2"] select').selectOption('illustration');assert.ok(await chooseBody.isDisabled());
+await page.locator('#tag-close').click();await page.locator('#threshold').fill('8');
+console.log('PASS: mixed filters, exact group selection, cross-group checkboxes, cached rerun and invalid settings state');
 // A neutral, real two-page PDF produces one deliberately uncertain boundary.
 const two=pdf([letter('Left fragment',50,250),letter('Right fragment',50,250)]);
 const loadReviewFile=async name=>{await page.locator('#file').setInputFiles({name,mimeType:'application/pdf',buffer:two});await page.locator('#run:enabled').waitFor()};

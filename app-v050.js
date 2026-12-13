@@ -60,7 +60,11 @@ function updateImageReview(){
   const option=$('tag-filter').querySelector('[value="image-text"]');
   button.hidden=!result||!pages.length;
   button.disabled=button.hidden||busy;
-  option.hidden=option.disabled=!pages.length;
+  // Keep an open review window stable while tagging its candidates, but
+  // never offer the previous extraction after a settings change or reopen.
+  const reviewing=$('tag-dialog').open&&$('tag-filter').value==='image-text';
+  option.hidden=option.disabled=!pages.length||(!result&&!reviewing);
+  if(!result)$('metrics').textContent='';
   if(button.hidden)return;
   const list=pages.slice(0,6).join(', ')+(pages.length>6?'…':'');
   button.textContent=t('整页图含文字层，已保留文字。点击复核：{pages}',{pages:list});
@@ -147,6 +151,12 @@ function pumpThumbnails(){
 }
 function refreshTagGrid(){
   if(!$('tag-dialog').open||!ready)return;
+  // A single-card change (including cover reassignment) can move a
+  // selected page out of the current category without changing filters.
+  const filter=$('tag-filter').value;
+  if(filter==='body'||filter==='nonbody'){
+    for(const n of selectedTags)if(pageTags.has(n)!==(filter==='nonbody'))selectedTags.delete(n);
+  }
   const {visible}=tagWindow();clearThumbs(new Set(visible));
   for(const n of visible){
     const hit=recentThumbs.get(n);
@@ -216,33 +226,51 @@ function showZoom(blob){
 }
 function tagError(e){const msg=String(e?.message||e);tagNotice(msg);status(msg,true)}
 function bindTags(){
+  function changeFilter(mode,offset=0){
+    // Selections may span groups within one filter, never hidden categories.
+    selectedTags.clear();tagOffset=offset;$('tag-filter').value=mode;
+    updateImageReview();
+    tagNotice(mode==='image-text'?'核对文字层。若为误识别，请标为插图以保留原图，再处理整卷。':'点击选择页面，双击放大');
+  }
   function openTags(mode){
     try{
-      readTags();selectedTags.clear();$('tag-filter').value=mode;
+      readTags();
       const review=mode==='image-text';
       const n=review?summary.fullPageImageTextPages[0]:Math.max(1,Math.min(total,Number($('page').value)||1));
-      tagOffset=review?0:Math.floor((n-1)/TAG_BATCH);
+      changeFilter(mode,review?0:Math.floor((n-1)/TAG_BATCH));
       $('tag-jump-page').value=String(n);$('tag-dialog').showModal();
-      tagNotice(review?'核对文字层。若为误识别，请标为插图以保留原图，再处理整卷。':'点击选择页面，双击放大');
       refreshTagGrid();
     }catch(e){tagError(e)}
   }
   $('tag-open').onclick=()=>openTags('all');
   $('image-text-review').onclick=()=>openTags('image-text');
   $('tag-close').onclick=()=>$('tag-dialog').close();
-  $('tag-dialog').addEventListener('close',()=>{if($('tag-dialog').open)return;if($('tag-zoom-dialog').open)$('tag-zoom-dialog').close();clearThumbs();$('tag-grid').replaceChildren()});
+  $('tag-dialog').addEventListener('close',()=>{if($('tag-dialog').open)return;updateImageReview();if($('tag-zoom-dialog').open)$('tag-zoom-dialog').close();clearThumbs();$('tag-grid').replaceChildren()});
   $('tag-zoom-close').onclick=()=>$('tag-zoom-dialog').close();
   $('tag-zoom-dialog').addEventListener('close',()=>{if(!$('tag-zoom-dialog').open){revokeZoom();pumpThumbnails()}});
   $('tag-zoom-prev').onclick=()=>openTagZoom(zoomPage-1);$('tag-zoom-next').onclick=()=>openTagZoom(zoomPage+1);
   $('tag-zoom-dialog').onkeydown=e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();openTagZoom(zoomPage+(e.key==='ArrowLeft'?-1:1))}};
   $('tag-jump').onclick=()=>{const n=Number($('tag-jump-page').value);if(!Number.isInteger(n)||n<1||n>total){$('tag-jump-page').reportValidity();return}
-    $('tag-filter').value='all';tagOffset=Math.floor((n-1)/TAG_BATCH);selectedTags.clear();selectedTags.add(n);refreshTagGrid();$('tag-grid').querySelector('[data-page="'+n+'"] .tag-thumb')?.focus();};
+    changeFilter('all',Math.floor((n-1)/TAG_BATCH));selectedTags.add(n);refreshTagGrid();$('tag-grid').querySelector('[data-page="'+n+'"] .tag-thumb')?.focus();};
   $('tag-jump-page').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('tag-jump').click()}};
-  $('tag-filter').onchange=()=>{tagOffset=0;refreshTagGrid()};
+  $('tag-filter').onchange=()=>{changeFilter($('tag-filter').value);refreshTagGrid()};
   $('tag-prev').onclick=()=>{tagOffset--;refreshTagGrid()};$('tag-next').onclick=()=>{tagOffset++;refreshTagGrid()};
-  $('tag-select-all').onclick=()=>{for(const n of tagWindow().visible)selectedTags.add(n);paintSelection()};
+  $('tag-select-all').onclick=()=>{selectedTags.clear();for(const n of tagWindow().visible)selectedTags.add(n);paintSelection()};
   $('tag-clear').onclick=()=>{selectedTags.clear();paintSelection()};
-  $('tag-select-range').onclick=()=>{try{const ns=parseRanges($('tag-range').value,total);if(!ns.size)throw Error('请输入页码范围');for(const n of ns)selectedTags.add(n);paintSelection();tagNotice('已加入选择：{n} 页',{n:ns.size})}catch(e){tagError(e)}};
+  $('tag-select-range').onclick=()=>{
+    try{
+      const ns=parseRanges($('tag-range').value,total),mode=$('tag-filter').value;
+      if(!ns.size)throw Error('请输入页码范围');
+      const candidates=mode==='image-text'?new Set(summary?.fullPageImageTextPages):null;
+      for(const n of ns){
+        if((candidates&&!candidates.has(n))||(mode==='body'&&pageTags.has(n))||(mode==='nonbody'&&!pageTags.has(n))){
+          tagNotice('范围含筛选外的页面，未添加。请修改范围或切换到全部页面。');return;
+        }
+      }
+      for(const n of ns)selectedTags.add(n);
+      paintSelection();tagNotice('已加入选择：{n} 页',{n:ns.size});
+    }catch(e){tagError(e)}
+  };
   const apply=kind=>{try{assignTags([...selectedTags],kind);tagNotice('标签已应用到 {n} 页',{n:selectedTags.size});selectedTags.clear();refreshTagGrid()}catch(e){tagError(e)}};
   $('tag-apply').onclick=()=>apply($('tag-kind').value);
   for(const b of $('tag-quick').querySelectorAll('button'))b.onclick=()=>apply(b.dataset.kind);
