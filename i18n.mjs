@@ -109,6 +109,7 @@ AGPL-3.0 许可证|AGPL-3.0 ライセンス|AGPL-3.0 license
 放大原页|原本を拡大|Enlarge source page
 关闭大图|拡大表示を閉じる|Close enlarged image
 查看原页|原本を表示|View source page
+单击选择，双击放大 · 页码回车跳转 · 缩略图 ← → 翻组，回车下一组|クリックで選択、ダブルクリックで拡大 · ページ番号は Enter で確定 · サムネイルは ← → で移動、Enter で次の組へ|Click to select, double-click to enlarge · Enter to jump · Thumbnails: ← → switch groups, Enter for next
 点击选择页面，双击放大|クリックで選択、ダブルクリックで拡大|Click to select; double-click to enlarge
 第 {page} 页|{page} ページ|Page {page}
 正在生成本组缩略图…|サムネイルを生成中…|Generating thumbnails…

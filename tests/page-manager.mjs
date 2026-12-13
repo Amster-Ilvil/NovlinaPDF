@@ -39,6 +39,37 @@ try{
  // three-page document. Delayed messages must not revive old counts, tags or images.
  await p.locator('#tag-open').click();await p.locator('#tag-grid img').nth(11).waitFor();
  assert.equal(await p.evaluate(()=>__jobs.filter(([k])=>k==='thumbnails').length),thumbCount,'reopen from compressed cache');
+ // Test the actual inputs and keyboard focus, not just click handlers.
+ const jump=p.locator('#tag-jump-page'),mainPage=p.locator('#page');
+ const firstPage=()=>p.locator('.tag-card').first().getAttribute('data-page');
+ const batch=await p.locator('.tag-card').count();
+ const composing=el=>el.dispatchEvent('keydown',{key:'Enter',isComposing:true,bubbles:true,cancelable:true});
+ await p.keyboard.press('Enter');assert.equal(await firstPage(),String(batch+1));
+ await p.keyboard.press('PageUp');assert.equal(await firstPage(),'1');
+ await p.keyboard.press('PageDown');assert.equal(await firstPage(),String(batch+1));
+ await p.keyboard.press('ArrowLeft');await p.keyboard.press('ArrowRight');assert.equal(await firstPage(),String(batch+1));
+ await p.keyboard.press('PageUp');assert.equal(await firstPage(),'1');
+ await jump.fill('4694');await jump.press('Enter');assert.equal(await firstPage(),'1');
+ await jump.fill('4692');await composing(jump);assert.equal(await firstPage(),'1');
+ await jump.press('Enter');assert.equal(await p.locator('.tag-card[data-selected="true"]').getAttribute('data-page'),'4692');
+ await p.keyboard.press('Enter');assert.equal(await firstPage(),'4693');
+ await p.keyboard.press('Enter');assert.equal(await firstPage(),'4693');
+ assert.equal(await tail.getAttribute('data-selected'),'false','Enter must not select the next thumbnail');
+ await p.keyboard.press('ArrowLeft');assert.equal(await p.locator('.tag-card[data-selected="true"]').getAttribute('data-page'),'4692');
+ await p.locator('#tag-range').press('Enter');assert.notEqual(await firstPage(),'4693');
+ await p.locator('.tag-card[data-page="4692"] .tag-enlarge').press('Enter');
+ await p.locator('#tag-zoom-img[src]').waitFor();
+ await p.keyboard.press('Enter');assert.match(await p.locator('#tag-zoom-title').textContent(),/4693/);
+ await p.keyboard.press('PageUp');assert.match(await p.locator('#tag-zoom-title').textContent(),/4692/);
+ await p.locator('#tag-zoom-close').press('Enter');assert.ok(await p.locator('#tag-dialog').isVisible());
+ await p.keyboard.press('Escape');await p.locator('#tag-dialog').waitFor({state:'hidden'});
+ const previewJobs=()=>p.evaluate(()=>__jobs.filter(([k])=>k==='preview').map(([,n])=>n));
+ const before=await previewJobs();
+ for(const invalid of ['','0','1.5','4694']){await mainPage.fill(invalid);await mainPage.press('Enter')}
+ await mainPage.fill('8');await composing(mainPage);assert.deepEqual(await previewJobs(),before);
+ await mainPage.press('Enter');await p.locator('#preview:enabled').waitFor();
+ assert.deepEqual(await previewJobs(),[...before,8]);
+ await p.locator('#tag-open').click();
  await p.locator('#tag-jump-page').fill('25');await p.locator('#tag-jump').click();
  await p.locator('#tag-close').click();await p.locator('#cancel').click();
  const previousJobs=await p.evaluate(()=>__jobs.length);
@@ -62,6 +93,28 @@ try{
  await p.locator('#tag-quick [data-kind="illustration"]').click();
  assert.equal(await p.locator('#cover').inputValue(),'1','do not overwrite a completed cover in the next batch');
  assert.equal(await p.locator('#images').inputValue(),'2,3');
+ // Desktop should show every thumbnail row above the footer, not merely
+ // create more cards below the fold. Keep the selected page through resizes.
+ await p.locator('#tag-close').click();
+ await p.setViewportSize({width:1440,height:900});
+ await p.locator('#file').setInputFiles({name:'responsive.pdf',mimeType:'application/pdf',buffer:pdf(75)});
+ await p.locator('#tag-open:enabled').click();
+ await p.locator('#tag-grid img').nth(23).waitFor();
+ await card(23).locator('input').check();
+ for(const [width,height,rows] of [[1440,900,4],[1280,800,3],[390,844,0],[1440,900,4]]){
+   await p.setViewportSize({width,height});
+   await p.waitForFunction(n=>document.querySelectorAll('.tag-card').length===n,rows*6||12);
+   assert.ok(await card(23).locator('input').isChecked());
+   assert.ok(await p.locator('#tag-dialog').evaluate(d=>d.scrollWidth<=d.clientWidth));
+   if(!rows){await card(23).locator('button.tag-enlarge').click();await p.locator('#tag-zoom-close').click();continue}
+   const layout=await p.locator('#tag-dialog').evaluate(d=>{
+     const grid=d.querySelector('#tag-grid').getBoundingClientRect();
+     const cards=[...d.querySelectorAll('.tag-card')].map(c=>c.getBoundingClientRect());
+     return [d.clientWidth,new Set(cards.filter(c=>c.top>=grid.top&&c.bottom<=grid.bottom+1).map(c=>c.top)).size];
+   });
+   assert.ok(layout[0]>1120);assert.equal(layout[1],rows);
+ }
+ assert.ok(await p.evaluate(()=>__jobs.every(([k,v])=>k!=='thumbnails'||v.length<=3)));
  assert.equal(blocked,0,'no external requests or upload attempts');
- console.log('PASS: 4693 physical pages, bounded 12-card/3-thumbnail windows, last-page jump, full-size double-click and touch controls, Escape, four tags, no unsolicited processing.');
+ console.log('PASS: 4693 physical pages, responsive 12/18/24-card/3-thumbnail windows, last-page jump, full-size double-click and touch controls, Escape, four tags, no unsolicited processing.');
 }finally{await browser?.close();await new Promise(r=>server.close(r))}

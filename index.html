@@ -6,7 +6,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="color-scheme" content="light dark">
-  <title>NovlinaPDF v1.1.3 · PDF 文字工作台</title>
+  <title>NovlinaPDF v1.1.4 · PDF 文字工作台</title>
   <style>
     :root {
       color-scheme: light;
@@ -153,7 +153,7 @@
     /* Page manager */
     dialog { padding:0; border:1px solid var(--border-control); border-radius:13px; color:var(--text-primary); background:var(--bg-surface); overscroll-behavior:contain; max-height:92vh; max-height:92dvh }
     dialog::backdrop { background:#0006 }
-    #tag-dialog { width:min(1120px,96vw); max-width:96vw }
+    #tag-dialog { width:min(1600px,97vw); max-width:97vw; max-height:96vh; max-height:96dvh }
     .tag-header,.tag-footer { justify-content:space-between; padding:10px 14px; background:var(--bg-surface); flex-wrap:wrap }
     .tag-header { border-bottom:1px solid var(--border-hairline) }
     .tag-footer { border-top:1px solid var(--border-hairline) }
@@ -193,6 +193,36 @@
       #tag-dialog { scroll-padding:60px 0 104px }
     }
 
+    /* Desktop: keep the controls in view, using the remaining height for
+       three or four rows. Extra hints can scroll without hiding pagination. */
+    @media(min-width:1100px) and (min-height:700px) {
+      #tag-dialog[open] { display:flex; flex-direction:column; height:min(96vh,1280px); height:min(96dvh,1280px) }
+      #tag-dialog > :not(#tag-grid) { flex:none }
+      #tag-dialog .tag-header,.tag-footer,.tag-tools { padding-block:6px }
+      #tag-quick { padding-bottom:4px }
+      #tag-grid {
+        --tag-cols:6; --tag-rows:3;
+        flex:1; min-height:0; overflow:auto; overscroll-behavior:contain;
+        grid-template-columns:repeat(var(--tag-cols),minmax(0,1fr));
+        grid-template-rows:repeat(var(--tag-rows),minmax(min-content,1fr));
+        gap:6px; padding:8px;
+      }
+      .tag-card {
+        display:grid; padding:5px; gap:4px 6px;
+        grid-template-columns:minmax(0,1fr) clamp(86px,7vw,114px);
+        grid-template-rows:auto auto 1fr;
+      }
+      .tag-thumb { grid-area:1/1/4/2; height:100%; min-height:110px; padding:2px; contain:size; overflow:hidden }
+      .tag-card-head span { display:none }
+      .tag-card[data-kind]:not([data-kind=body]) .tag-card-head { color:var(--accent); font-weight:650 }
+      .tag-card-head label { flex:1; align-items:center; gap:4px }
+      .tag-card-actions { flex-direction:column; align-items:stretch }
+      .tag-card-actions select { flex:none }
+      .tag-card small { line-height:1.3 }
+    }
+    @media(min-width:1100px) and (min-height:860px) {
+      #tag-grid { --tag-rows:4 }
+    }
     @media(max-width:1099px) {
       .app { height:auto; min-height:100dvh }
       .workspace { grid-template-columns:minmax(0,1fr) }
@@ -231,6 +261,11 @@
       .tag-header,.tag-footer,.tag-tools,#tag-quick { padding-inline:8px }
       #tag-grid { padding:6px; gap:6px; grid-template-columns:repeat(auto-fill,minmax(138px,1fr)) }
       .tag-card { padding:5px }
+      .tag-controls:has(#tag-range) { width:auto; flex:1; min-width:100px }
+      #tag-dialog .tag-header,.tag-footer,.tag-tools { padding-block:6px }
+      #tag-quick { padding-bottom:4px }
+    }
+    @media(max-width:365px) {
       .tag-card-actions { flex-wrap:wrap }
       .tag-card-actions select { flex-basis:100% }
       .tag-card-actions button { width:100% }
@@ -255,7 +290,7 @@
           </svg>
         </span>
         <h1>NovlinaPDF</h1>
-        <span class="brand-version">v1.1.3</span>
+        <span class="brand-version">v1.1.4</span>
       </div>
       <div class="studio-caption">PDF 文字工作台</div>
       <div class="topbar-meta">
@@ -318,7 +353,7 @@
                 <button id="prev" disabled title="上一页" aria-label="上一页">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
                 </button>
-                <input id="page" type="number" min="1" value="1" aria-label="页码"><span id="page-total" aria-live="polite"> / —</span>
+                <input id="page" type="number" min="1" required value="1" aria-label="页码"><span id="page-total" aria-live="polite"> / —</span>
                 <button id="next" disabled title="下一页" aria-label="下一页">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
                 </button>
@@ -461,7 +496,7 @@
   </div>
 
   <dialog id="tag-dialog" aria-labelledby="tag-title">
-    <div class="tag-header"><h2 id="tag-title">页面管理</h2><span id="tag-total"></span><button id="tag-close">关闭</button></div>
+    <div class="tag-header"><h2 id="tag-title" tabindex="-1" autofocus>页面管理</h2><span id="tag-total"></span><button id="tag-close">关闭</button></div>
     <div class="tag-tools">
       <div class="tag-controls"><label for="tag-jump-page">跳至页码</label><input id="tag-jump-page" type="number" min="1" required value="1"><button id="tag-jump">跳转</button></div>
       <div class="tag-controls"><label for="tag-filter">筛选</label><select id="tag-filter"><option value="all">全部页面</option><option value="nonbody">非正文</option><option value="body">正文</option><option value="image-text" hidden disabled>整页图含文字层</option></select></div>
@@ -476,10 +511,10 @@
     <div class="tag-footer"><span id="tag-count"></span><div class="toolbar-controls"><button id="tag-prev">上一组</button><button id="tag-next">下一组</button></div></div>
   </dialog>
   <dialog id="tag-zoom-dialog" aria-labelledby="tag-zoom-title">
-    <div class="tag-header"><strong id="tag-zoom-title"></strong><button id="tag-zoom-close" autofocus>关闭大图</button></div>
+    <div class="tag-header"><strong id="tag-zoom-title" tabindex="-1" autofocus></strong><button id="tag-zoom-close">关闭大图</button></div>
     <div class="tag-zoom-stage"><span id="tag-zoom-message" role="status"></span><img id="tag-zoom-img" alt=""></div>
     <div class="tag-zoom-foot"><button id="tag-zoom-prev">上一页</button><button id="tag-zoom-next">下一页</button></div>
   </dialog>
-  <script type="module" src="app-v050.js?ui=113"></script>
+  <script type="module" src="app-v050.js?ui=114"></script>
 </body>
 </html>
