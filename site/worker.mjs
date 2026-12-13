@@ -1,12 +1,13 @@
 let repairCffUnicode,cffRepair=null;
-let mupdf,extractPage,formatDocument,identifyWeb,compact,parseRanges,VERSION,makeEpub,localPageOutline,makeChapterTxtZip,applyBoundaryReview,filterChapterNotes,readWebCover,confirmGenericFolios,findRepeatedBundles,reviewProcessingKey,reviewProcessAction,pageExtractionOutcomes;
-let stage='文字处理模块';const boot=s=>postMessage({type:'boot-stage',stage:s});try{boot(stage);({extractPage,formatDocument,identifyWeb,compact,parseRanges,VERSION,applyBoundaryReview,filterChapterNotes,readWebCover,confirmGenericFolios,findRepeatedBundles,reviewProcessingKey,reviewProcessAction,pageExtractionOutcomes}=await import('./core.mjs?ui=111'));stage='EPUB 模块';boot(stage);({makeEpub,localPageOutline,makeChapterTxtZip}=await import('./epub.mjs?ui=111'));stage='CFF Unicode 修复模块';boot(stage);({repairCffUnicode}=await import('./cff-repair.mjs?ui=111'));stage='MuPDF 内嵌引擎预加载';boot(stage);const {prepareMuPDF}=await import('./wasm-loader.mjs?ui=111');const wasmBinary=await prepareMuPDF(boot);stage='MuPDF WASM 编译与初始化';boot(stage);globalThis.$libmupdf_wasm_Module={wasmBinary};try{mupdf=await import('./vendor/mupdf.js?ui=111')}finally{delete globalThis.$libmupdf_wasm_Module}}catch(e){postMessage({type:'init-error',message:stage+'：'+String(e?.message||e)});}
+let mupdf,extractPage,formatDocument,identifyWeb,isFullPageImage,compact,parseRanges,VERSION,makeEpub,localPageOutline,makeChapterTxtZip,applyBoundaryReview,filterChapterNotes,readWebCover,confirmGenericFolios,findRepeatedBundles,reviewProcessingKey,reviewProcessAction,pageExtractionOutcomes;
+let stage='文字处理模块';const boot=s=>postMessage({type:'boot-stage',stage:s});try{boot(stage);({extractPage,formatDocument,identifyWeb,isFullPageImage,compact,parseRanges,VERSION,applyBoundaryReview,filterChapterNotes,readWebCover,confirmGenericFolios,findRepeatedBundles,reviewProcessingKey,reviewProcessAction,pageExtractionOutcomes}=await import('./core.mjs?ui=112'));stage='EPUB 模块';boot(stage);({makeEpub,localPageOutline,makeChapterTxtZip}=await import('./epub.mjs?ui=112'));stage='CFF Unicode 修复模块';boot(stage);({repairCffUnicode}=await import('./cff-repair.mjs?ui=112'));stage='MuPDF 内嵌引擎预加载';boot(stage);const {prepareMuPDF}=await import('./wasm-loader.mjs?ui=112');const wasmBinary=await prepareMuPDF(boot);stage='MuPDF WASM 编译与初始化';boot(stage);globalThis.$libmupdf_wasm_Module={wasmBinary};try{mupdf=await import('./vendor/mupdf.js?ui=112')}finally{delete globalThis.$libmupdf_wasm_Module}}catch(e){postMessage({type:'init-error',message:stage+'：'+String(e?.message||e)});}
 let doc=null,result=null,settings=null,busy=false,cacheKey=null,webProfile=false,bookCover=null,pageCache=new Map();const post=(type,data={})=>postMessage({type,...data});
 let reviewHistory=[],processedKey=null;
 function publishResult(reviewUpdate=false,target=null,reviewPreserved=false){
   const {pages,formatted,summary}=result,raw=pages.flatMap(p=>p.blocks);
   summary.formatted=formatted.length;
   Object.assign(summary,pageExtractionOutcomes(pages));
+  summary.fullPageImageTextPages=pages.filter(p=>p.fullPageImageText&&p.blocks.length).map(p=>p.page);
   summary.duplicateBundles=findRepeatedBundles(formatted);
   summary.headerChars=pages.reduce((n,p)=>n+(p.header||0),0);summary.headerPages=pages.filter(p=>p.header).length;
   summary.verifiedFooterPages=pages.filter(p=>p.verifiedPageNumber!==null&&p.verifiedPageNumber!==undefined).length;summary.suspectFooterPages=pages.filter(p=>p.suspectPageNumber!==null&&p.suspectPageNumber!==undefined).length;summary.rubySmall=pages.reduce((n,p)=>n+(p.rubySmall||0),0);summary.otherSmall=pages.reduce((n,p)=>n+(p.otherSmall||0),0);
@@ -63,13 +64,9 @@ function thumbnail(n){
         // Scans with text layers can be accurate OCR, or OCR noise on art.
         // Flag the overlap only. Never infer a tag or discard any text.
         if(chars&&!webProfile){
-          const [x,y,r,b]=p.getBounds(),area=(r-x)*(b-y);
-          st.walk({onImageBlock([x0,y0,x1,y1],_matrix,image){
-            try{
-              const w=Math.max(0,Math.min(r,x1)-Math.max(x,x0));
-              const h=Math.max(0,Math.min(b,y1)-Math.max(y,y0));
-              if(area>0&&w*h>=.9*area)hint='整页图含文字层 · 建议复核';
-            }finally{image.destroy()}
+          const bounds=p.getBounds();
+          st.walk({onImageBlock(box,_matrix,image){
+            try{if(isFullPageImage(bounds,box))hint='整页图含文字层 · 建议复核'}finally{image.destroy()}
           }});
         }
       }finally{st.destroy()}

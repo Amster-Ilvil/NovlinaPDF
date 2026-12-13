@@ -6,7 +6,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="color-scheme" content="light dark">
-  <title>NovlinaPDF v1.1.1 · PDF 文字工作台</title>
+  <title>NovlinaPDF v1.1.2 · PDF 文字工作台</title>
   <style>
     :root {
       color-scheme: light;
@@ -93,6 +93,8 @@
     .workspace-jumps { display:none }
     .status-box { gap:7px }
     #status { font-size:12px; line-height:1.6; overflow-wrap:anywhere }
+    #image-text-review[hidden] { display:none }
+    #image-text-review { text-align:start; justify-content:start; color:var(--accent); line-height:1.5; white-space:normal }
     #status.error { color:var(--danger) }
     progress { width:100%; height:5px; border:0; border-radius:5px; overflow:hidden; background:var(--bg-canvas); accent-color:var(--accent) }
     progress::-webkit-progress-bar { background:var(--bg-canvas) }
@@ -253,7 +255,7 @@
           </svg>
         </span>
         <h1>NovlinaPDF</h1>
-        <span class="brand-version">v1.1.1</span>
+        <span class="brand-version">v1.1.2</span>
       </div>
       <div class="studio-caption">PDF 文字工作台</div>
       <div class="topbar-meta">
@@ -290,6 +292,7 @@
           <div class="status-box">
             <div id="status" role="status">正在预加载解析引擎…</div>
             <progress id="progress" value="0" max="1"></progress>
+            <button type="button" id="image-text-review" aria-haspopup="dialog" hidden></button>
             <details class="metrics-details"><summary>处理统计</summary><div id="metrics"></div></details>
           </div>
         </section>
@@ -461,7 +464,7 @@
     <div class="tag-header"><h2 id="tag-title">页面管理</h2><span id="tag-total"></span><button id="tag-close">关闭</button></div>
     <div class="tag-tools">
       <div class="tag-controls"><label for="tag-jump-page">跳至页码</label><input id="tag-jump-page" type="number" min="1" required value="1"><button id="tag-jump">跳转</button></div>
-      <div class="tag-controls"><label for="tag-filter">筛选</label><select id="tag-filter"><option value="all">全部页面</option><option value="nonbody">非正文</option><option value="body">正文</option></select></div>
+      <div class="tag-controls"><label for="tag-filter">筛选</label><select id="tag-filter"><option value="all">全部页面</option><option value="nonbody">非正文</option><option value="body">正文</option><option value="image-text" hidden disabled>整页图含文字层</option></select></div>
       <div class="tag-controls"><button id="tag-select-all">选中本屏</button><button id="tag-clear">清除选择</button></div>
       <div class="tag-controls"><input id="tag-range" placeholder="如 1-3, 12" aria-label="批量页码范围"></div>
       <button id="tag-select-range">选中范围</button>
@@ -477,6 +480,6 @@
     <div class="tag-zoom-stage"><span id="tag-zoom-message" role="status"></span><img id="tag-zoom-img" alt=""></div>
     <div class="tag-zoom-foot"><button id="tag-zoom-prev">上一页</button><button id="tag-zoom-next">下一页</button></div>
   </dialog>
-  <script type="module" src="app-v050.js?ui=111"></script>
+  <script type="module" src="app-v050.js?ui=112"></script>
 </body>
 </html>

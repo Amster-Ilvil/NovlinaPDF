@@ -28,6 +28,31 @@ let [msg,diag]=await inspectZero([tiny,raster,'']);
 assert.match(msg,/字号阈值/);assert.match(msg,/本工具不执行 OCR/);assert.deepEqual(diag.emptyReasons,{'below-threshold':1,'image-no-text':1,'no-detected-text':1});
 [msg,diag]=await inspectZero([letter('Visible letters',50,250)],'1');assert.match(msg,/所有页面均已标记为非正文/);assert.deepEqual(diag.emptyReasons,{});
 console.log('PASS: real PDF/no-body diagnostics separate raster, blank or vector, threshold and exclusion; evidence only for zero text.');
+// Full-page scans with hidden OCR can be accurate or noisy. Surface the
+// overlap in a single review window, without dropping any text by default.
+const plate=raster+' ',fullRaster=plate.replace('270 0 0 350 15 35','300 0 0 420 0 0');
+const hiddenText=letter('Hidden sample',40,200).replace('BT ','BT 3 Tr ');
+const mixedBook=pdf([fullRaster+hiddenText,plate+letter('Small image',30,310),fullRaster,fullRaster+tiny,fullRaster+letter('Visible sample',40,205)]);
+await page.locator('#file').setInputFiles({name:'mixed.pdf',mimeType:'application/pdf',buffer:mixedBook});
+await page.locator('#run:enabled').click();await page.locator('[data-format=json]:enabled').waitFor();
+const mixedSummary=await emptyEvidence(),imageReview=page.locator('#image-text-review');
+assert.deepEqual(mixedSummary.fullPageImageTextPages,[1,5]);
+assert.deepEqual(mixedSummary.emptyReasons,{'image-no-text':1,'below-threshold':1});
+assert.equal(mixedSummary.skipped,0);assert.match(await page.locator('#text').textContent(),/Hidden sample/);
+assert.match(await page.locator('#text').textContent(),/Visible sample/);
+for(const [lang,expected] of [['en',/Text retained/],['ja',/保持しました/],['zh-CN',/已保留文字/]]){
+  await page.locator('#ui-language').selectOption(lang);assert.ok(await imageReview.isVisible());
+  assert.match(await imageReview.textContent(),expected);assert.match(await imageReview.textContent(),/1, 5/);
+}
+await imageReview.click();await page.locator('#tag-grid img').nth(1).waitFor();
+assert.deepEqual(await page.locator('#tag-grid .tag-card').evaluateAll(items=>items.map(x=>x.dataset.page)),['1','5']);
+assert.equal(await page.locator('#tag-grid input:checked').count(),0);
+await page.locator('#tag-select-all').click();await page.locator('#tag-quick [data-kind="illustration"]').click();
+await page.locator('#tag-close').click();await page.locator('#run:enabled').click();await page.locator('[data-format=json]:enabled').waitFor();
+const taggedSummary=await emptyEvidence();
+assert.deepEqual(taggedSummary.fullPageImageTextPages,[]);assert.equal(taggedSummary.skipped,2);
+assert.ok(await imageReview.isHidden());assert.equal((await page.locator('#text').textContent()).trim(),'Small image');
+console.log('PASS: image + text overlap reported in three languages, one-click filtered review, no exclusion without explicit tagging');
 // A neutral, real two-page PDF produces one deliberately uncertain boundary.
 const two=pdf([letter('Left fragment',50,250),letter('Right fragment',50,250)]);
 const loadReviewFile=async name=>{await page.locator('#file').setInputFiles({name,mimeType:'application/pdf',buffer:two});await page.locator('#run:enabled').waitFor()};

@@ -272,6 +272,9 @@ MuPDF WASM 编译与初始化|MuPDF WASM をコンパイル・初期化中|Compi
 请先载入 PDF|先に PDF を読み込んでください|Load a PDF first
 缩略图页码无效|サムネイルのページ番号が無効です|Invalid thumbnail page number
 无文字层 · 建议复核|テキスト層なし・要確認|No text layer · review recommended
+整页图含文字层|全面画像＋テキスト層|Full-page images with text
+整页图含文字层，已保留文字。点击复核：{pages}|全面画像のテキスト層を保持しました。確認する：{pages}|Text retained on full-page images. Review: {pages}
+核对文字层。若为误识别，请标为插图以保留原图，再处理整卷。|文字を確認し、誤認識なら「挿絵」に設定して原画像を残し、再処理してください。|Check the text layer. For OCR errors, tag the page as an illustration to keep the image and process again.
 整页图含文字层 · 建议复核|全面画像＋テキスト層・要確認|Full-page image with text layer · review recommended
 少量文字 · 建议复核|文字が少ない・要確認|Little text · review recommended
 缩略图生成失败|サムネイルを生成できません|Could not generate the thumbnail

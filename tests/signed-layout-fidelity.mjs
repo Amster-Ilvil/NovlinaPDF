@@ -43,3 +43,34 @@ assert.equal(compact(got.blocks[0].text),title.s+suffix.s);assert.equal(got.bloc
 const hidden=extractPage(mock([title,body],[suffix]),10,{webProfile:true});
 assert.equal(compact(hidden.blocks[0].text),title.s);assert.equal(hidden.blocks[0].overflowTitle,undefined);
 console.log('PASS: signed native vertical sparse text, guarded overprinted folios, wrapped chapter boundaries, clipped-edge title and hidden-content control.');
+
+// A full-width space painted in the last physical cell of a vertical
+// column is inside the paragraph when the next column continues it.
+const dialogue='「'+'あ'.repeat(27)+'！';
+const chapter=v('第一話',741.35,125.33,{bold:true});
+const column=v(dialogue,673.31), cell=v('　',673.31,517.36);
+const nextColumn=v('次です」',650.63);
+const paragraph=(extra=[],next=nextColumn,indent=true)=>{
+  const p=extractPage(mock([chapter,column,...extra,next]),12,{webProfile:true});
+  const before=structuredClone(p.blocks),f=formatDocument([p],{webProfile:true,indent});
+  assert.deepEqual(p.blocks,before);
+  return f.slice(1).map(b=>b.text);
+};
+assert.deepEqual(paragraph([cell]),[dialogue+'　'+nextColumn.s]);
+assert.deepEqual(paragraph([cell],nextColumn,false),[dialogue+'　'+nextColumn.s]);
+for(const invalid of [[],[cell,cell],[{...cell,x:695.99}],[{...cell,y:531.36}],[{...cell,size:7}],[{...cell,s:' '}]])
+  assert.deepEqual(paragraph(invalid),[dialogue+nextColumn.s]);
+assert.deepEqual(paragraph([cell],v('別の段落。',627.95)),[dialogue,'別の段落。']);
+// Quartz prints one horizontal singleton per character, one cell higher.
+const quartzRows=[chapter,column,cell,nextColumn].flatMap(r=>
+  Array.from(r.s,(c,i)=>h(c,r.x,r.y+14*i-14,14)));
+const quartz=extractPage(mock(quartzRows),12,{webProfile:true});
+assert.ok(quartz.quartzGrid);
+assert.equal(formatDocument([quartz],{webProfile:true})[1].text,dialogue+'　'+nextColumn.s);
+assert.ok(!extractPage(mock(quartzRows),12,{}).blocks.some(b=>b.joinSpace));
+const left=extractPage(mock([chapter,{...column,x:83.71},{...cell,x:83.71}]),12,{webProfile:true});
+const right=extractPage(mock([{...nextColumn,x:741.35}]),13,{webProfile:true});
+assert.equal(formatDocument([left,right],{webProfile:true})[1].text,dialogue+'　'+nextColumn.s);
+const newChapter=extractPage(mock([chapter,v('本文。',673.31)]),13,{webProfile:true});
+assert.deepEqual(formatDocument([left,newChapter],{webProfile:true}).map(b=>b.text),[chapter.s,dialogue,chapter.s,'本文。']);
+console.log('PASS: signed vertical final-cell spacing in joined paragraphs only');
