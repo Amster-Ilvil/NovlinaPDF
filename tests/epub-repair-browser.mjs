@@ -1,0 +1,97 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import os from 'node:os';
+import {createServer} from 'node:http';
+import {chromium} from 'playwright-core';
+import {zip} from '../site/epub.mjs';
+import {parseGapList,readZip} from '../site/epub-repair-core.mjs';
+
+const core=path.resolve(process.env.NOVLINA_STATIC_ROOT||'dist');
+const M='application/epub+zip';
+const mockID='urn:unit-test:epub-synthetic';
+const xml='http://www.w3.org/1999/xhtml';
+const doc=s=>'<html xmlns="'+xml+'"><head><title>合成示例</title></head><body>'+s+'</body></html>';
+const container='<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/b.opf"/></rootfiles></container>';
+const opf=(id)=>'<package xmlns="http://www.idpf.org/2007/opf" unique-identifier="book"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="book">'+id+'</dc:identifier><dc:title>合成测试书稿</dc:title></metadata><manifest><item id="one" href="PART.xhtml" media-type="application/xhtml+xml"/><item id="css" href="mock.css" media-type="text/css"/></manifest><spine><itemref idref="one"/></spine></package>';
+const css='p { text-indent:2em }';
+const old=doc('<p lang="zh">旧一。</p><p lang="ja">甲。</p><p lang="zh">补回 &lt;样例&gt;。<br/>第二行。</p><p lang="ja">乙。</p><p lang="zh">此条不应显示在预览里。</p><p lang="ja">丙。</p><p lang="zh">旧四。</p><p lang="ja">丁。</p>');
+const current=doc('<h1>分部</h1><h2>第一话</h2><p class="special" id="E001-P0001"><em>已有一。</em></p><p id="E001-P0004">已有四。</p>');
+const gaps='一、旧译保留\n应忽略\tE009-P0001\t普通漏段\n二、缺口\n分部\t话名\t段号\t行号\t原因\n一\t第一话\tE001-P0002\t4\t普通漏段\n一\t第一话\tE001-P0003\t5\t明确不应回填\n一\t第一话\tE001-P0004\t6\t导出漏段\n其他说明\n不属于缺口\tE001-P0050\t排版漏段';
+assert.deepEqual([...parseGapList(gaps)],[['E001-P0002',true],['E001-P0003',false],['E001-P0004',true]]);
+assert.throws(()=>parseGapList('任意列表\nE001-P0002\t普通漏段'),/缺口/);
+assert.throws(()=>parseGapList('缺口\nE001-P0002\t普通漏段\nE001-P0002\t不应回填'),/重复/);
+
+const fixture=async(name,xhtml,id=mockID)=>Buffer.from(await (await zip([
+  ['mimetype',M],['META-INF/container.xml',container],['OEBPS/b.opf',opf(id).replace('PART',name)],
+  ['OEBPS/'+name+'.xhtml',xhtml],['OEBPS/mock.css',css]
+])).arrayBuffer());
+const [source,target,wrong]=await Promise.all([fixture('episode1',old),fixture('E001',current),fixture('E001',current,'urn:unit-test:another-book')]);
+const types={'.html':'text/html;charset=utf-8','.css':'text/css','.mjs':'text/javascript','.js':'text/javascript'};
+const server=createServer(async(req,res)=>{
+  try {
+    const p=path.resolve(core,'.'+new URL(req.url,'http://localhost').pathname);
+    if(!p.startsWith(core+path.sep)){res.writeHead(404).end();return;}
+    const b=await fs.readFile(p);res.writeHead(200,{'content-type':types[path.extname(p)]||'application/octet-stream'}).end(b);
+  } catch {res.writeHead(404).end();}
+});
+await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
+const url='http://127.0.0.1:'+server.address().port;
+let browser;const dir=await fs.mkdtemp(path.join(os.tmpdir(),'novlina-repair-test-'));
+try{
+  browser=await chromium.launch({executablePath:process.env.CHROME_PATH||process.env.CHROMIUM_PATH||await fs.access('/usr/bin/google-chrome').then(()=>'/usr/bin/google-chrome',()=>undefined),args:['--no-sandbox']});
+  const context=await browser.newContext({acceptDownloads:true,viewport:{width:390,height:850}});
+  const page=await context.newPage();const network=[], errors=[];
+  page.on('request',r=>network.push(r.url()));page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(url+'/epub-repair.html',{waitUntil:'networkidle'});
+  const count=network.length;
+  assert.match(await page.title(),/EPUB 漏段回填/);
+  assert.match(await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content'),/connect-src 'none'/);
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await context.setOffline(true);
+  const put=(id,name,mimeType,buffer)=>page.locator('#'+id).setInputFiles({name,mimeType,buffer});
+  await put('donor','synthetic-source.epub',M,source);
+  await put('target','synthetic-wrong.epub',M,wrong);
+  await put('gap-list','synthetic-gaps.txt','text/plain',Buffer.from(gaps));
+  await page.locator('#scan').click();
+  await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('书籍标识'));
+  assert(await page.locator('#preview').isHidden());
+  await put('target','synthetic-target.epub',M,target);
+  await page.locator('#scan').click();
+  await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('可选 1'));
+  const rows=page.locator('#rows');
+  assert.match(await rows.innerText(),/补回 <样例>/);
+  assert(!((await rows.innerText()).includes('此条不应显示')));
+  assert.match(await rows.innerText(),/已有译文/);
+  assert.equal(await rows.locator('input').count(),1);
+  assert(!(await rows.locator('input').isChecked()));
+  assert(await page.locator('#prepare').isDisabled());
+  await rows.locator('input').check();
+  await page.locator('#prepare').click();
+  await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('已生成 1'));
+  async function download(id,name){
+    const [d]=await Promise.all([page.waitForEvent('download'),page.locator('#'+id).click()]);
+    assert.match(d.suggestedFilename(),/回填副本/);
+    const where=path.join(dir,name);await d.saveAs(where);return fs.readFile(where);
+  }
+  const e=await download('epub-download','result.epub');
+  const t=(await download('txt-download','result.txt')).toString('utf8');
+  const a=readZip(e.buffer.slice(e.byteOffset,e.byteOffset+e.byteLength));
+  assert.deepEqual(await a.get('OEBPS/mock.css'),new TextEncoder().encode(css));
+  assert.deepEqual(await a.get('OEBPS/b.opf'),new TextEncoder().encode(opf(mockID).replace('PART','E001')));
+  const written=new TextDecoder().decode(await a.get('OEBPS/E001.xhtml'));
+  assert.match(written,/class="special" id="E001-P0001"><em>已有一。<\/em>/);
+  assert(written.indexOf('E001-P0001')<written.indexOf('E001-P0002')&&written.indexOf('E001-P0002')<written.indexOf('E001-P0004'));
+  assert(!written.includes('E001-P0003'));assert(!t.includes('此条不应显示'));assert.match(t,/已有一。\n补回 <样例>。\n第二行。\n已有四。/);
+  assert.equal(network.length,count,'Unexpected network requests during file processing');
+  assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length]),[0,0]);
+  await page.locator('#reset').click();
+  assert(await page.locator('#epub-download').isHidden());
+  assert.equal(await page.locator('#donor').inputValue(),'');
+  assert.deepEqual(errors,[]);
+  console.log('PASS: EPUB repair offline at mobile width; identity, opt-in, exclusions, layout, paired exports, no requests or stored data.');
+}finally{
+  await browser?.close();
+  await new Promise(resolve=>server.close(resolve));
+  await fs.rm(dir,{recursive:true,force:true});
+}
