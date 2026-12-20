@@ -1,6 +1,7 @@
 // UI strings only. Book text, metadata values, filenames and exports never enter
 // the static binder. Named parameters are interpolated once as text, never HTML.
 const rows=`
+EPUB 漏段回填|EPUB 欠落段落の補完|Repair missing EPUB paragraphs
 PDF 文字工作台|PDF テキストワークスペース|PDF text workspace
 文件与页面|ファイルとページ|File and pages
 工作区快捷导航|ワークスペース内の移動|Workspace navigation
