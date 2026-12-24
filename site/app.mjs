@@ -512,6 +512,7 @@ function metricsText(s){
     t('正文 {body} 页 · 标记或手动排除 {tag} 页 · 其余未提取正文 {other} 页',{body:s.body,tag:s.taggedOrExcluded,other})+(other?' ('+emptyMetrics(s)+')':''),
     ...(s.fullPageImageTextPages?.length?[t('整页图含文字层')+': '+s.fullPageImageTextPages.join(', ')]:[]),
     t('物理列 {raw} · 格式块 {formatted} · {chars} 字 · 小字号过滤 {small}',{raw:s.raw,formatted:s.formatted,chars:s.characters.toLocaleString(getLanguage()),small:s.small}),
+    t('身份指纹冲突 {pages} 页 · 段来源 ID 缺失或冲突 {segments} 段；EPUB 会拒绝重复锚点',{pages:s.identityPageIssues||0,segments:s.identityIssues||0}),
     t('独立章节 {head} · 损坏字符 {damage} · CFF 恢复映射 {cff} · {seconds} 秒 · 复用 {reused} 页',{head:s.headings.length,damage:s.damage,cff:s.cffRepair?.mappings||0,seconds:s.seconds.toFixed(2),reused:s.reused||0}),
     t('无损续段修复 {n} 处 · 引号异常 {q} 段（标题 {head}）',{n:s.boundaryRepairs||0,q:s.quoteReview||0,head:s.headingQuoteReview||0}),
     t('疑似续段 {n} 处 · 待复核 {pending} 段 · 人工决定 {manual} 处',{n:s.boundaryReview||0,pending:s.reviewPending||0,manual:s.manualDecisions||0}),

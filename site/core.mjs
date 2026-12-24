@@ -1,8 +1,13 @@
 // NovlinaPDF: geometry-first extraction. no OCR or language guessing.
-export const VERSION='1.1.5';
+export const VERSION='1.1.6';
 const med=a=>{let b=[...a].sort((x,y)=>x-y);return b.length?(b[Math.floor((b.length-1)/2)]+b[Math.floor(b.length/2)])/2:10};
 const min=(a,k)=>Math.min(...a.map(x=>x[k])),max=(a,k)=>Math.max(...a.map(x=>x[k]));
 export const compact=s=>s.replace(/\s/gu,'');
+const newHash=()=>({a:0x811c9dc5,b:0x9e3779b9});
+function hashFeed(hash,value){const s=String(value);let {a,b}=hash;for(let i=0;i<s.length;i++){const c=s.charCodeAt(i);a=Math.imul(a^c,0x01000193);b=Math.imul(b^c,0x85ebca6b);b^=b>>>13}return {a:Math.imul(a,0x01000193)>>>0,b:Math.imul(b,0x85ebca6b)>>>0}}
+const hashText=hash=>hash.a.toString(16).padStart(8,'0')+hash.b.toString(16).padStart(8,'0');
+function identityHash(prefix,value){return prefix+'-'+hashText(hashFeed(newHash(),JSON.stringify(value)))}
+const identityNumber=n=>Number.isFinite(n)?Math.round(n*100)/100:null;
 const semantic=s=>Array.from(s,c=>/[\u2f00-\u2fd5\ufe10-\ufe19\ufe30-\ufe48]/u.test(c)?c.normalize('NFKC'):c).join('');
 const native=c=>c.w===1||Math.abs(c.dir[1])>Math.abs(c.dir[0]);
 export function parseRanges(s,n){const out=new Set();for(const t of s.split(/[,，、\s]+/u).filter(Boolean)){const m=/^(\d+)(?:[-–](\d+))?$/.exec(t);if(!m)throw Error('无效页码范围: '+t);const a=+m[1],b=+(m[2]||m[1]);if(a<1||b<a||b>n)throw Error('页码超出范围: '+t);for(let i=a;i<=b;i++)out.add(i)}return out}
@@ -16,14 +21,45 @@ export function isFullPageImage([x,y,r,b],[x0,y0,x1,y1]){
 }
 export function collect(page,threshold=8,captureSpaces=false,unclip=false,inspectImages=false){
   let fullPageImage=false;
-const bounds=page.getBounds(),[ox,oy,x1,y1]=bounds,chars=[],lines=[],spaces=[];let current=null,small=0,rubySmall=0,otherSmall=0,order=0;
+  const bounds=page.getBounds(),[ox,oy,x1,y1]=bounds,chars=[],lines=[],spaces=[];
+  let current=null,small=0,rubySmall=0,otherSmall=0,order=0,sourceOrder=0,pageHash=newHash();
+  const feedPage=value=>{pageHash=hashFeed(pageHash,JSON.stringify(value))};
+  const point=n=>identityNumber(n);
+  feedPage(['bounds',bounds.map(point)]);
   const options='preserve-whitespace'+(unclip?',clip=no':'')+(inspectImages?',preserve-images':'');
   const st=page.toStructuredText(options);
   try{st.walk({
-    onImageBlock(box,_matrix,image){
-      try{fullPageImage ||= isFullPageImage(bounds,box)}finally{image.destroy()}
+    onImageBlock(box,matrix,image){
+      try{
+        fullPageImage ||= isFullPageImage(bounds,box);
+        let size=[];try{size=[image.getWidth(),image.getHeight()]}catch{}
+        feedPage(['image',Array.from(box,point),Array.from(matrix||[],point),size]);
+      }finally{image.destroy()}
     },
-    beginLine(_b,w,dir){current={w,dir,chars:[],gap:'',previous:null};lines.push(current)},onChar(c,o,_font,size,q){let bold=false;try{if(captureSpaces&&size>=threshold&&c.trim())bold=!!_font.isBold?.()}finally{_font.destroy()};if(!current)throw Error('Missing line');if(c.trim())current.chars.push({x:o[0]-ox,y:o[1]-oy});if(size<threshold){current.gap='';current.previous=null;small++;if(c.trim()){if(native(current)&&Math.abs(size-7)<.25)rubySmall++;else otherSmall++}return}if(!c.trim()){if(current.previous!==null&&!native(current)&&/^[ \u00a0\u3000]+$/u.test(c))current.gap+=c;if(captureSpaces)spaces.push({c:semantic(c),x:o[0]-ox,y:o[1]-oy,size,w:current.w,dir:current.dir});return}const x0=Math.min(q[0],q[2],q[4],q[6])-ox,x1=Math.max(q[0],q[2],q[4],q[6])-ox,y0=Math.min(q[1],q[3],q[5],q[7])-oy,y1=Math.max(q[1],q[3],q[5],q[7])-oy;chars.push({c:semantic(c),raw:c,x:o[0]-ox,y:o[1]-oy,x0,x1,y0,y1,size,w:current.w,dir:current.dir,order:order++,...(current.gap?{gap:current.gap,previous:current.previous}:{}),...(captureSpaces?{bold}:{})});current.previous=order-1;current.gap=''}})}finally{st.destroy()}let v=0,h=0,a=0;for(const l of lines){let n=l.chars.length;if(!n)continue;if(native(l)){v+=n;continue}if(n<3){a+=n;continue}let x=max(l.chars,'x')-min(l.chars,'x'),y=max(l.chars,'y')-min(l.chars,'y');if(y>x*1.25)v+=n;else if(x>y*1.25)h+=n;else a+=n}return {width:x1-ox,height:y1-oy,chars,small,rubySmall,otherSmall,...(fullPageImage?{fullPageImage:true}:{}),...(captureSpaces?{spaces}:{}),orientation:h>Math.max(1,v)*2&&h>=a*.25?'horizontal':'vertical'}}
+    beginLine(_b,w,dir){current={w,dir,chars:[],gap:'',previous:null};lines.push(current);feedPage(['line',point(w),Array.from(dir||[],point)])},
+    onChar(c,o,_font,size,q){
+      let bold=false;
+      try{if(captureSpaces&&size>=threshold&&c.trim())bold=!!_font.isBold?.()}finally{_font.destroy()}
+      if(!current)throw Error('Missing line');
+      const stableOrder=sourceOrder++;
+      const origin=[point(o[0]-ox),point(o[1]-oy)],quad=Array.from(q||[],point);
+      feedPage(['char',String(c),origin,quad,point(size),point(current.w),Array.from(current.dir||[],point)]);
+      if(c.trim())current.chars.push({x:o[0]-ox,y:o[1]-oy});
+      if(size<threshold){current.gap='';current.previous=null;small++;if(c.trim()){if(native(current)&&Math.abs(size-7)<.25)rubySmall++;else otherSmall++}return}
+      if(!c.trim()){
+        if(current.previous!==null&&!native(current)&&/^[ \u00a0\u3000]+$/u.test(c))current.gap+=c;
+        if(captureSpaces)spaces.push({c:semantic(c),x:o[0]-ox,y:o[1]-oy,size,w:current.w,dir:current.dir});
+        return;
+      }
+      const x0=Math.min(q[0],q[2],q[4],q[6])-ox,x1=Math.max(q[0],q[2],q[4],q[6])-ox,y0=Math.min(q[1],q[3],q[5],q[7])-oy,y1=Math.max(q[1],q[3],q[5],q[7])-oy;
+      chars.push({c:semantic(c),raw:c,x:o[0]-ox,y:o[1]-oy,x0,x1,y0,y1,size,w:current.w,dir:current.dir,order:order++,sourceOrder:stableOrder,...(current.gap?{gap:current.gap,previous:current.previous}:{}),...(captureSpaces?{bold}:{})});
+      current.previous=order-1;current.gap='';
+    }
+  })}finally{st.destroy()}
+  let v=0,h=0,a=0;
+  for(const l of lines){let n=l.chars.length;if(!n)continue;if(native(l)){v+=n;continue}if(n<3){a+=n;continue}let x=max(l.chars,'x')-min(l.chars,'x'),y=max(l.chars,'y')-min(l.chars,'y');if(y>x*1.25)v+=n;else if(x>y*1.25)h+=n;else a+=n}
+  return {width:x1-ox,height:y1-oy,physicalPageIdentity:'page-'+hashText(pageHash),chars,small,rubySmall,otherSmall,...(fullPageImage?{fullPageImage:true}:{}),...(captureSpaces?{spaces}:{}),orientation:h>Math.max(1,v)*2&&h>=a*.25?'horizontal':'vertical'};
+}
 // This key is scoped to one open document. Compare normalized extraction
 // settings, not EPUB-only metadata or the spelling/order of page ranges.
 export function reviewProcessingKey(s,skip,illustrations){
@@ -122,11 +158,23 @@ function orderGenericCell(g){
   return g;
 }
 const physicalPageId=no=>`P${String(no).padStart(4,'0')}`;
+function sourceFingerprintFor(block){
+  if(typeof block?.text!=='string'||!Array.isArray(block.box)||block.box.some(n=>!Number.isFinite(n)))return null;
+  return identityHash('srcf',[block.text,block.box.map(identityNumber),block.orientation||'']);
+}
+function sourceIdentityFor(block){
+  const fingerprint=block?.sourceFingerprint||sourceFingerprintFor(block);
+  return fingerprint?(block.physicalPageIdentity?identityHash('src',[block.physicalPageIdentity,fingerprint]):fingerprint):null;
+}
 function assignPageIds(result,no){
   result.pageId=physicalPageId(no);
+  result.physicalPageIdentity??=null;
   for(const [i,block] of result.blocks.entries()){
     block.pageId=result.pageId;
     block.segmentId=`${result.pageId}-S${String(i+1).padStart(4,'0')}`;
+    block.physicalPageIdentity=result.physicalPageIdentity;
+    block.sourceFingerprint??=sourceFingerprintFor(block);
+    block.sourceIdentity??=sourceIdentityFor(block);
   }
   return result;
 }
@@ -136,29 +184,67 @@ export function attachStableSegmentIds(pages,formatted){
     for(const [i,block] of page.blocks.entries()){
       block.pageId??=page.pageId;
       block.segmentId??=`${page.pageId}-S${String(i+1).padStart(4,'0')}`;
+      block.physicalPageIdentity??=page.physicalPageIdentity??null;
+      block.sourceFingerprint??=sourceFingerprintFor(block);
+      block.sourceIdentity??=sourceIdentityFor(block);
     }
   }
+  const pageIdentityCounts=new Map();
+  for(const page of pages)if(page.physicalPageIdentity)pageIdentityCounts.set(page.physicalPageIdentity,(pageIdentityCounts.get(page.physicalPageIdentity)||0)+1);
+  for(const page of pages)if(page.physicalPageIdentity&&pageIdentityCounts.get(page.physicalPageIdentity)>1){
+    page.physicalPageIdentityAmbiguous=true;
+    for(const block of page.blocks){block.sourceIdentity=null;block.identityWarnings=[...new Set([...(block.identityWarnings||[]),'duplicate-page-identity'])]}
+  }
   const raw=pages.flatMap(page=>page.blocks),sources=formatted.map(block=>
-    (Array.isArray(block.source)?block.source:[]).map(i=>raw[i]?.segmentId).filter(Boolean));
+    (Array.isArray(block.source)?block.source:[]).map(i=>Number.isInteger(i)&&i>=0?raw[i]||null:null));
+  const rawIdCounts=new Map(),sourceIdentityCounts=new Map();
+  for(const block of raw){
+    if(block.segmentId)rawIdCounts.set(block.segmentId,(rawIdCounts.get(block.segmentId)||0)+1);
+    if(block.sourceIdentity)sourceIdentityCounts.set(block.sourceIdentity,(sourceIdentityCounts.get(block.sourceIdentity)||0)+1);
+  }
+  for(const block of raw){
+    const warnings=new Set(block.identityWarnings||[]);
+    if(block.segmentId&&rawIdCounts.get(block.segmentId)>1)warnings.add('duplicate-segment-id');
+    if(block.sourceIdentity&&sourceIdentityCounts.get(block.sourceIdentity)>1){warnings.add('duplicate-source-identity');block.sourceIdentity=null}
+    if(warnings.size)block.identityWarnings=[...warnings];
+  }
   const totals=new Map();
-  for(const ids of sources)if(ids[0])totals.set(ids[0],(totals.get(ids[0])||0)+1);
+  for(const rows of sources){const base=rows[0]?.segmentId;if(base)totals.set(base,(totals.get(base)||0)+1)}
   const occurrences=new Map();
   for(const [i,block] of formatted.entries()){
-    const ids=sources[i],base=ids[0];
+    const rows=sources[i],ids=rows.map(row=>row?.segmentId).filter(Boolean),sourceIdentities=rows.map(row=>row?.sourceIdentity??null),sourceFingerprints=rows.map(row=>row?.sourceFingerprint??null),base=ids[0];
+    const warnings=new Set(block.identityWarnings||[]);
+    for(const row of rows)for(const warning of row?.identityWarnings||[])warnings.add(warning);
+    const sourceValid=rows.length>0&&rows.every(row=>row&&row.sourceFingerprint);
+    if(!sourceValid||sourceIdentities.some(id=>!id))warnings.add('missing-source-identity');
     block.pageId=physicalPageId(block.page);
     block.sourceSegmentIds=ids;
+    block.sourceIdentities=sourceIdentities;
+    block.sourcePageIdentities=rows.map(row=>row?.physicalPageIdentity??null);
+    const page=pages.find(item=>item.page===block.page);
+    block.physicalPageIdentity=page?.physicalPageIdentity??rows[0]?.physicalPageIdentity??null;
     if(base){
       const occurrence=(occurrences.get(base)||0)+1;
       occurrences.set(base,occurrence);
-      block.segmentId=totals.get(base)>1?`${base}~${occurrence}`:base;
+    block.segmentId=totals.get(base)>1?`${base}~${occurrence}`:base;
     }else block.segmentId=null;
+    block.sourceFingerprints=sourceFingerprints;
+    block.segmentFingerprint=sourceValid?identityHash('segf',[sourceFingerprints,block.text,!!block.heading]):null;
+    block.segmentIdentity=warnings.size?null:identityHash('seg',[sourceIdentities,block.text,!!block.heading]);
+    if(warnings.size)block.identityWarnings=[...warnings];
+  }
+  const segmentIdentityCounts=new Map();
+  for(const block of formatted)if(block.segmentIdentity)segmentIdentityCounts.set(block.segmentIdentity,(segmentIdentityCounts.get(block.segmentIdentity)||0)+1);
+  for(const block of formatted)if(block.segmentIdentity&&segmentIdentityCounts.get(block.segmentIdentity)>1){
+    block.segmentIdentity=null;
+    block.identityWarnings=[...new Set([...(block.identityWarnings||[]),'duplicate-formatted-identity'])];
   }
   return formatted;
 }
 export function extractPage(page,no,{threshold=8,direction='auto',split='auto',webProfile=false,webTail=false}={}){const d=collect(page,threshold,webProfile,false,!webProfile);if(webProfile&&direction==='auto'&&split==='auto'){restoreQuartzGrid(d);snapWebNarrowGlyphs(d)}const header=legacyHeader(d,webProfile,no),[chars,removed,verifiedPageNumber,suspectPageNumber,suspectRows]=footer(d.chars,d.width,d.height,webProfile,no),y=d.quartzGrid?null:splitY(chars,d.width,d.height,split),orientation=direction!=='auto'?direction:
     // A long verified horizontal running title can outweigh an otherwise
     // entirely native-vertical page in the original orientation vote.
-    webProfile?.legacy&&header&&verifiedPageNumber&&chars.length&&chars.every(c=>c.w===1&&Math.abs(c.dir[1])>.9)?'vertical':d.orientation,regions=y===null?[[0,d.quartzGrid?Math.max(d.height+14,max(chars,'y')+.1):d.height,'full']]:[[0,y,'top'],[y,d.height,'bottom']],blocks=[];for(const [a,b,part] of regions){const rr=chars.filter(c=>c.y>=a&&c.y<b),separate=orientation==='vertical'?suspectRows.filter(row=>row.every(c=>c.y>=a&&c.y<b)):[],separateIds=new Set(separate.flatMap(row=>row.map(c=>c.order)));for(const g of [...tracks(rr.filter(c=>!separateIds.has(c.order)),orientation),...separate]){const blockOrientation=separate.includes(g)?'horizontal':orientation;if(!webProfile&&blockOrientation==='vertical')orderGenericCell(g);const {text,damage}=groupContent(g,blockOrientation==='horizontal');if(!text)continue;const avg=g.reduce((s,c)=>s+c.size,0)/g.length;blocks.push({page:no,part,orientation:blockOrientation,text,box:[min(g,'x'),min(g,'y'),max(g,'x')+avg,max(g,'y')+avg],region:[0,a,d.width,b],...(webProfile?{titleBold:g.every(c=>c.bold===true)}:{}),damage})}}const result={page:no,width:d.width,height:d.height,orientation,...(!blocks.length&&!d.chars.length&&(d.rubySmall+d.otherSmall)>0?{noBodyReason:"below-threshold"}:{}),small:d.small,rubySmall:d.rubySmall,otherSmall:d.otherSmall,footer:removed,verifiedPageNumber,suspectPageNumber,header,split:y,blocks,...(d.quartzGrid?{quartzGrid:true}:{})};
+    webProfile?.legacy&&header&&verifiedPageNumber&&chars.length&&chars.every(c=>c.w===1&&Math.abs(c.dir[1])>.9)?'vertical':d.orientation,regions=y===null?[[0,d.quartzGrid?Math.max(d.height+14,max(chars,'y')+.1):d.height,'full']]:[[0,y,'top'],[y,d.height,'bottom']],blocks=[];for(const [a,b,part] of regions){const rr=chars.filter(c=>c.y>=a&&c.y<b),separate=orientation==='vertical'?suspectRows.filter(row=>row.every(c=>c.y>=a&&c.y<b)):[],separateIds=new Set(separate.flatMap(row=>row.map(c=>c.order)));for(const g of [...tracks(rr.filter(c=>!separateIds.has(c.order)),orientation),...separate]){const blockOrientation=separate.includes(g)?'horizontal':orientation;if(!webProfile&&blockOrientation==='vertical')orderGenericCell(g);const {text,damage}=groupContent(g,blockOrientation==='horizontal');if(!text)continue;const avg=g.reduce((s,x)=>s+x.size,0)/g.length;blocks.push({page:no,part,orientation:blockOrientation,text,box:[min(g,'x'),min(g,'y'),max(g,'x')+avg,max(g,'y')+avg],region:[0,a,d.width,b],sourceOrder:Math.min(...g.map(c=>c.sourceOrder)),...(webProfile?{titleBold:g.every(c=>c.bold===true)}:{}),damage})}}const result={page:no,width:d.width,height:d.height,physicalPageIdentity:d.physicalPageIdentity,orientation,...(!blocks.length&&!d.chars.length&&(d.rubySmall+d.otherSmall)>0?{noBodyReason:"below-threshold"}:{}),small:d.small,rubySmall:d.rubySmall,otherSmall:d.otherSmall,footer:removed,verifiedPageNumber,suspectPageNumber,header,split:y,blocks,...(d.quartzGrid?{quartzGrid:true}:{})};
   if(d.fullPageImage&&blocks.length)result.fullPageImageText=true;
   // A filtered-empty page is not necessarily an illustration. Certify a
   // full-page raster only in the absence of actual glyphs at *any* size,
@@ -411,7 +497,7 @@ function webMixed(chars,d,result){
     if(hg.length!==4&&!wrapped)return null;
     if(wrapped)verifiedTitle=rowText(hg[2])+rowText(hg[3]);
   }
-  const blocks=[];for(const [groups,orientation] of [[vg,'vertical'],[hg,'horizontal']])for(const g of groups){const {text,damage}=groupContent(g,orientation==='horizontal'),avg=g.reduce((s,c)=>s+c.size,0)/g.length;blocks.push({page:result.page,part:'full',orientation,text,box:[min(g,'x'),min(g,'y'),max(g,'x')+avg,max(g,'y')+avg],region:[0,0,d.width,d.height],damage})}const inv=a=>[...compact(a.map(b=>b.text).join(''))].sort().join('');if(inv(blocks)!==inv(result.blocks))return null;return {...result,blocks,orientation:'mixed',webMixed:true,...(verifiedTitle?{webColophonTitle:verifiedTitle}:{})}}
+  const blocks=[];for(const [groups,orientation] of [[vg,'vertical'],[hg,'horizontal']])for(const g of groups){const {text,damage}=groupContent(g,orientation==='horizontal'),avg=g.reduce((s,c)=>s+c.size,0)/g.length;blocks.push({page:result.page,part:'full',orientation,text,box:[min(g,'x'),min(g,'y'),max(g,'x')+avg,max(g,'y')+avg],region:[0,0,d.width,d.height],sourceOrder:Math.min(...g.map(c=>c.sourceOrder)),damage})}const inv=a=>[...compact(a.map(b=>b.text).join(''))].sort().join('');if(inv(blocks)!==inv(result.blocks))return null;return {...result,blocks,orientation:'mixed',webMixed:true,...(verifiedTitle?{webColophonTitle:verifiedTitle}:{})}}
 function webFormat(bs,geom,indent){let out=[];for(let i=0;i<bs.length;i++){const b=bs[i],prev=bs[i-1],s=b.text;const isTitle=b.heading===true;const prevTitle=prev?.heading===true;let join=false;if(prev&&!isTitle&&!prevTitle&&!webStructural(s)&&!webStructural(prev.text)&&b.orientation==='vertical'&&prev.orientation==='vertical'&&b.page-prev.page<=1){const same=b.page===prev.page,near=same?Math.abs(prev.box[0]-b.box[0]-geom.pitch)<1:Math.abs(prev.box[0]-geom.left)<1&&Math.abs(b.box[0]-geom.right)<1;const open=webUnclosed(out.at(-1)?.text||prev.text);const full=prev.box[3]>=geom.bottom-0.8||(open&&prev.box[3]>=geom.bottom-14.8);const atTop=Math.abs(b.box[1]-geom.top)<0.8;const unindented=!b.leading;const explicitContinuation= /^[」』〉》）】、。]|^[ぁぃぅぇぉっゃゅょァィゥェォッャュョー]/u.test(s);const end=prev.text.trimEnd();const repeatedDash=/[―—─]$/u.test(end)&&/^[―—─]/u.test(s);const noBreak=repeatedDash||(webUnclosed(out.at(-1)?.text||prev.text)&&!startsQuote(s))||!webTerminal.test(end)||explicitContinuation||(/[」』]$/u.test(end)&&/^(?:から|まで|より|って|[をがにへとではのもや])/u.test(s));join=near&&full&&atTop&&unindented&&noBreak;}if(join){out.at(-1).text+=(prev.joinSpace||'')+s;out.at(-1).endPage=b.page;out.at(-1).source.push(i)}else out.push({page:b.page,endPage:b.page,source:[i],text:s,heading:isTitle,leading:b.leading||''})}return out.map(b=>({...b,text:indent&&!b.heading?b.leading+b.text:b.text}))}
 
 function formatDocumentBase(pages,{indent=true,webProfile=false}={}){

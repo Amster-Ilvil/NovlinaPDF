@@ -351,6 +351,72 @@ PDF 前后附页 {pages} 页 / {chars} 字|PDF の付属ページ {pages} ペー
 重复合并话包候选 {n} 组|話の重複収録候補 {n} 組|Possible duplicate episode bundles: {n}
 第 {from}–{to} 页：{n} 话重复（可能含独有内容，保留供复核）|{from}–{to} ページ：{n} 話が重複（独自内容の可能性があるため保持）|Pages {from}–{to}: {n} repeated episodes (kept for review; may contain unique content)
 {label} {n} 页|{label}：{n} ページ|{label}: {n} pages
+JSON 翻译回填|JSON 翻訳の補完|JSON translation backfill
+段落翻译回填|段落翻訳の補完|Paragraph translation backfill
+返回 PDF 工作台|PDF ワークスペースへ戻る|Back to PDF workspace
+将旧版和新版 NovlinaPDF JSON 对照；只对来源唯一且完全匹配的段落自动回填，不覆盖新版已有译文。|旧版と新版の NovlinaPDF JSON を照合し、出典が一意かつ完全一致する段落だけを自動補完します。新版の訳文は上書きしません。|Compare old and new NovlinaPDF JSON; auto-fill only unique exact source matches. Existing translations are never overwritten.
+旧版 JSON|旧版 JSON|Old JSON
+新版 JSON|新版 JSON|New JSON
+选择旧版 JSON|旧版 JSON を選択|Choose old JSON
+选择新版 JSON|新版 JSON を選択|Choose new JSON
+比较段落|段落を比較|Compare segments
+取消处理|処理を中止|Cancel
+清空|消去|Clear
+搜索段号、原文或译文|段落 ID・原文・訳文を検索|Search ID, source or translation
+状态筛选|状態で絞り込み|Filter by status
+全部状态|すべて|All statuses
+待回填|補完候補|Safe matches
+保留新版|新版を保持|Keep current
+冲突或歧义|競合・曖昧|Conflicts or ambiguity
+需人工确认|手動確認|Needs review
+未匹配|未一致|Unmatched
+旧版独有|旧版のみ|Old-only
+应用选中|選択項目を適用|Apply selected
+应用全部安全匹配|安全な一致をすべて適用|Apply all safe matches
+撤销回填|補完を元に戻す|Undo backfill
+重做回填|補完をやり直す|Redo backfill
+导出回填 JSON|補完済み JSON を書き出す|Export backfilled JSON
+导出双语 TXT|二言語 TXT を書き出す|Export bilingual TXT
+导出双语 EPUB|二言語 EPUB を書き出す|Export bilingual EPUB
+导出验收报告|検証レポートを書き出す|Export verification report
+原文|原文|Source
+译文|訳文|Translation
+段号|段落 ID|Segment ID
+状态|状態|Status
+逐段应用|1段ずつ適用|Apply this segment
+没有符合条件的段落。|条件に一致する段落はありません。|No segments match these filters.
+仅在本机内存处理；关闭页面会清空工作状态。JSON 不含原页图像，回填 EPUB 不会恢复封面或插图。|ファイルはローカルメモリのみで処理し、ページを閉じると作業状態を消去します。JSON に原画像は含まれず、表紙・挿絵は EPUB に復元されません。|Files stay in local memory and are cleared when the page closes. JSON contains no page images, so covers and illustrations are not restored.
+请选择两份 JSON。|2つの JSON を選択してください。|Choose both JSON files.
+正在读取本地 JSON…|ローカル JSON を読み込み中…|Reading local JSON…
+正在匹配来源…|出典を照合中…|Matching source identities…
+正在生成文件…|ファイルを作成中…|Creating file…
+比较完成|比較完了|Comparison complete
+自动匹配 {n} 段|自動一致 {n} 段|{n} safe matches
+新版译文保留 {n} 段|新版の訳文を保持 {n} 段|{n} current translations preserved
+需确认 {n} 段 · 冲突 {c} 段 · 未匹配旧译 {o} 段|確認 {n} 段・競合 {c} 段・未一致旧訳 {o} 段|{n} need review · {c} conflicts · {o} old-only
+文件过大：每份 JSON 上限 32 MiB。|ファイルが大きすぎます：JSON は各 32 MiB までです。|File too large: each JSON is limited to 32 MiB.
+已有译文，未覆盖|訳文があるため保持|Current translation kept
+新旧译文不同，保留新版并列为冲突|新旧訳が異なるため新版を保持し競合として表示|Translations differ; current text kept and flagged
+来源身份重复，禁止自动回填|出典 ID が重複するため自動補完を拒否|Duplicate source identity; automatic backfill blocked
+原文已变化，禁止自动回填|原文が変わったため自動補完を拒否|Source changed; automatic backfill blocked
+旧版没有译文|旧版に訳文がありません|No translation in old JSON
+旧版无可安全匹配段|旧版に安全に一致する段落がありません|No safe old match
+该对应关系需逐项确认|この対応付けは個別確認が必要|Manual confirmation required
+共 {n} 项 · 第 {page}/{pages} 页|合計 {n} 件・{page}/{pages} ページ|{n} entries · page {page}/{pages}
+选择该段|この段落を選択|Select this segment
+候选旧译|旧訳の候補|Candidate old translation
+选择需复核的旧段|確認する旧段落を選択|Choose the old segment to review
+新版译文|新版の訳文|Current translation
+旧版译文|旧版の訳文|Old translation
+已回填|補完済み|Backfilled
+已回填 {n} 段|{n} 段落を補完しました|Backfilled {n} segments
+文件已生成|ファイルを作成しました|File generated
+文件、预览和处理结果已清空。|ファイル、プレビュー、処理結果を消去しました。|Files, preview and results cleared.
+已取消；所选文件仍保留，可重新比较。|キャンセルしました。選択ファイルは残っており、再比較できます。|Cancelled; selected files remain available to compare again.
+EPUB 仅可在新版 JSON 提供目录与完整段身份且所有正文均有译文时生成。|新版 JSON に目次と完全な段落 ID があり、全本文に訳文がある場合のみ EPUB を作成できます。|EPUB requires a new JSON with its outline, complete segment identities and translations for every body paragraph.
+候选超过显示上限；请先导出报告并拆分复核|候補が表示上限を超えています。レポートを書き出して分けて確認してください。|Too many candidates to show; export the report and review in smaller groups.
+新版段缺少原文，禁止回填|新版の段落に原文がないため補完できません|New segment has no source text; backfill blocked
+身份指纹冲突 {pages} 页 · 段来源 ID 缺失或冲突 {segments} 段；EPUB 会拒绝重复锚点|ページ ID の競合 {pages} 件・段落 ID の欠落/競合 {segments} 件。EPUB は重複アンカーを拒否します|Page identity conflicts: {pages} · segment identity conflicts: {segments}; EPUB export rejects duplicate anchors
 `);
 // Worker protocol strings may contain measurements or opaque native error
 // details. Only known UI patterns are localized; unknown diagnostics stay raw.
