@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; worker-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none">
+  <title>JSON 翻译回填 · NovlinaPDF</title>
+  <link rel="stylesheet" href="translation-backfill.css">
+  <script type="module" src="translation-backfill.mjs"></script>
+</head>
+<body>
+<main>
+  <header class="topbar">
+    <a href="index.html">返回 PDF 工作台</a>
+    <nav><a href="epub-repair.html">EPUB 漏段回填</a><select id="ui-language" aria-label="界面语言"><option value="zh-CN" lang="zh-CN">简体中文</option><option value="ja" lang="ja">日本語</option><option value="en" lang="en">English</option></select></nav>
+  </header>
+  <h1>段落翻译回填</h1>
+  <p class="lead">将旧版和新版 NovlinaPDF JSON 对照；只对来源唯一且完全匹配的段落自动回填，不覆盖新版已有译文。</p>
+  <p class="privacy">仅在本机内存处理；关闭页面会清空工作状态。JSON 不含原页图像，回填 EPUB 不会恢复封面或插图。</p>
+
+  <section aria-labelledby="input-heading">
+    <h2 id="input-heading">1. 导入两份 JSON</h2>
+    <fieldset class="files">
+      <legend>选择 JSON</legend>
+      <label for="old-json">旧版 JSON<input id="old-json" type="file" accept=".json,application/json"></label>
+      <label for="new-json">新版 JSON<input id="new-json" type="file" accept=".json,application/json"></label>
+    </fieldset>
+    <div class="actions">
+      <button id="compare" class="primary">比较段落</button>
+      <button id="cancel" disabled>取消处理</button>
+      <button id="reset">清空</button>
+    </div>
+  </section>
+
+  <section id="workbench" hidden aria-labelledby="review-heading">
+    <h2 id="review-heading">2. 复核并应用回填</h2>
+    <p id="summary" role="status" aria-live="polite"></p>
+    <progress id="progress" max="1" value="0" hidden></progress>
+    <div class="toolbar">
+      <input id="search" type="search" placeholder="搜索段号、原文或译文" aria-label="搜索段号、原文或译文">
+      <label for="filter">状态筛选<select id="filter">
+        <option value="all">全部状态</option><option value="ready">待回填</option><option value="kept">保留新版</option>
+        <option value="conflict">冲突或歧义</option><option value="review">需人工确认</option><option value="unmatched">未匹配</option><option value="old">旧版独有</option>
+      </select></label>
+      <button id="previous" disabled>上一页</button><span id="page-info" aria-live="polite"></span><button id="next" disabled>下一页</button>
+    </div>
+    <div class="batch-actions">
+      <button id="apply-selected" disabled>应用选中</button><button id="apply-all" disabled>应用全部安全匹配</button>
+      <button id="undo" disabled>撤销回填</button><button id="redo" disabled>重做回填</button>
+    </div>
+    <div id="rows" aria-live="polite"></div>
+  </section>
+
+  <section id="outputs" hidden aria-labelledby="export-heading">
+    <h2 id="export-heading">3. 导出并验收</h2>
+    <p id="export-note" class="notice"></p>
+    <div class="actions">
+      <button data-export="json">导出回填 JSON</button><button data-export="txt">导出双语 TXT</button>
+      <button data-export="epub">导出双语 EPUB</button><button data-export="report">导出验收报告</button>
+    </div>
+  </section>
+  <p id="status" role="status" aria-live="polite">尚未选择文件。</p>
+</main>
+</body>
+</html>
