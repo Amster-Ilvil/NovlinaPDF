@@ -1,10 +1,10 @@
 let repairCffUnicode,cffRepair=null;
-let mupdf,extractPage,formatDocument,identifyWeb,isFullPageImage,compact,parseRanges,VERSION,makeEpub,localPageOutline,makeChapterTxtZip,applyBoundaryReview,filterChapterNotes,readWebCover,confirmGenericFolios,findRepeatedBundles,reviewProcessingKey,reviewProcessAction,pageExtractionOutcomes;
-let stage='文字处理模块';const boot=s=>postMessage({type:'boot-stage',stage:s});try{boot(stage);({extractPage,formatDocument,identifyWeb,isFullPageImage,compact,parseRanges,VERSION,applyBoundaryReview,filterChapterNotes,readWebCover,confirmGenericFolios,findRepeatedBundles,reviewProcessingKey,reviewProcessAction,pageExtractionOutcomes}=await import('./core.mjs?ui=115'));stage='EPUB 模块';boot(stage);({makeEpub,localPageOutline,makeChapterTxtZip}=await import('./epub.mjs?ui=115'));stage='CFF Unicode 修复模块';boot(stage);({repairCffUnicode}=await import('./cff-repair.mjs?ui=115'));stage='MuPDF 内嵌引擎预加载';boot(stage);const {prepareMuPDF}=await import('./wasm-loader.mjs?ui=115');const wasmBinary=await prepareMuPDF(boot);stage='MuPDF WASM 编译与初始化';boot(stage);globalThis.$libmupdf_wasm_Module={wasmBinary};try{mupdf=await import('./vendor/mupdf.js?ui=115')}finally{delete globalThis.$libmupdf_wasm_Module}}catch(e){postMessage({type:'init-error',message:stage+'：'+String(e?.message||e)});}
+let mupdf,extractPage,formatDocument,identifyWeb,isFullPageImage,compact,parseRanges,VERSION,makeEpub,localPageOutline,makeChapterTxtZip,applyBoundaryReview,filterChapterNotes,readWebCover,confirmGenericFolios,findRepeatedBundles,reviewProcessingKey,reviewProcessAction,pageExtractionOutcomes,attachStableSegmentIds;
+let stage='文字处理模块';const boot=s=>postMessage({type:'boot-stage',stage:s});try{boot(stage);({extractPage,formatDocument,identifyWeb,isFullPageImage,compact,parseRanges,VERSION,applyBoundaryReview,filterChapterNotes,readWebCover,confirmGenericFolios,findRepeatedBundles,reviewProcessingKey,reviewProcessAction,pageExtractionOutcomes,attachStableSegmentIds}=await import('./core.mjs?ui=115'));stage='EPUB 模块';boot(stage);({makeEpub,localPageOutline,makeChapterTxtZip}=await import('./epub.mjs?ui=115'));stage='CFF Unicode 修复模块';boot(stage);({repairCffUnicode}=await import('./cff-repair.mjs?ui=115'));stage='MuPDF 内嵌引擎预加载';boot(stage);const {prepareMuPDF}=await import('./wasm-loader.mjs?ui=115');const wasmBinary=await prepareMuPDF(boot);stage='MuPDF WASM 编译与初始化';boot(stage);globalThis.$libmupdf_wasm_Module={wasmBinary};try{mupdf=await import('./vendor/mupdf.js?ui=115')}finally{delete globalThis.$libmupdf_wasm_Module}}catch(e){postMessage({type:'init-error',message:stage+'：'+String(e?.message||e)});}
 let doc=null,result=null,settings=null,busy=false,cacheKey=null,webProfile=false,bookCover=null,pageCache=new Map();const post=(type,data={})=>postMessage({type,...data});
 let reviewHistory=[],processedKey=null;
 function publishResult(reviewUpdate=false,target=null,reviewPreserved=false){
-  const {pages,formatted,summary}=result,raw=pages.flatMap(p=>p.blocks);
+  const {pages,formatted,summary}=result;attachStableSegmentIds(pages,formatted);const raw=pages.flatMap(p=>p.blocks);
   summary.formatted=formatted.length;
   Object.assign(summary,pageExtractionOutcomes(pages));
   summary.fullPageImageTextPages=pages.filter(p=>p.fullPageImageText&&p.blocks.length).map(p=>p.page);
@@ -20,9 +20,9 @@ function publishResult(reviewUpdate=false,target=null,reviewPreserved=false){
   summary.boundaryReview=formatted.filter(b=>b.boundaryReview).length;
   summary.reviewPending=formatted.filter(b=>b.quoteIssues?.length||b.boundaryReview).length;
   summary.manualDecisions=formatted.reduce((n,b)=>n+(b.reviewDecision?1:0)+(b.boundaryRepairs||[]).filter(x=>x.code==='manual_boundary_join').length,0);
-  const blocks=formatted.map(({page,endPage,text,heading,quoteIssues,boundaryRepairs,boundaryReview,quoteFlow,source},i)=>{
+  const blocks=formatted.map(({page,endPage,text,heading,pageId,segmentId,sourceSegmentIds,quoteIssues,boundaryRepairs,boundaryReview,quoteFlow,source},i)=>{
     const evidence=quoteIssues?.length||boundaryReview?[...new Set([...(formatted[i-1]?.source?.slice(-1)||[]),...source.slice(0,3)])].map(j=>({page:raw[j]?.page,text:raw[j]?.text||''})):undefined;
-    return {page,endPage,text,heading,quoteIssues,boundaryRepairs,boundaryReview,quoteFlow,evidence};
+    return {page,endPage,text,heading,pageId,segmentId,sourceSegmentIds,quoteIssues,boundaryRepairs,boundaryReview,quoteFlow,evidence};
   });
   post('done',{summary,blocks,reviewUpdate,reviewPreserved,undoAvailable:reviewHistory.length>0,target});
 }
