@@ -121,6 +121,40 @@ function orderGenericCell(g){
   }
   return g;
 }
+const physicalPageId=no=>`P${String(no).padStart(4,'0')}`;
+function assignPageIds(result,no){
+  result.pageId=physicalPageId(no);
+  for(const [i,block] of result.blocks.entries()){
+    block.pageId=result.pageId;
+    block.segmentId=`${result.pageId}-S${String(i+1).padStart(4,'0')}`;
+  }
+  return result;
+}
+export function attachStableSegmentIds(pages,formatted){
+  for(const page of pages){
+    page.pageId??=physicalPageId(page.page);
+    for(const [i,block] of page.blocks.entries()){
+      block.pageId??=page.pageId;
+      block.segmentId??=`${page.pageId}-S${String(i+1).padStart(4,'0')}`;
+    }
+  }
+  const raw=pages.flatMap(page=>page.blocks),sources=formatted.map(block=>
+    (Array.isArray(block.source)?block.source:[]).map(i=>raw[i]?.segmentId).filter(Boolean));
+  const totals=new Map();
+  for(const ids of sources)if(ids[0])totals.set(ids[0],(totals.get(ids[0])||0)+1);
+  const occurrences=new Map();
+  for(const [i,block] of formatted.entries()){
+    const ids=sources[i],base=ids[0];
+    block.pageId=physicalPageId(block.page);
+    block.sourceSegmentIds=ids;
+    if(base){
+      const occurrence=(occurrences.get(base)||0)+1;
+      occurrences.set(base,occurrence);
+      block.segmentId=totals.get(base)>1?`${base}~${occurrence}`:base;
+    }else block.segmentId=null;
+  }
+  return formatted;
+}
 export function extractPage(page,no,{threshold=8,direction='auto',split='auto',webProfile=false,webTail=false}={}){const d=collect(page,threshold,webProfile,false,!webProfile);if(webProfile&&direction==='auto'&&split==='auto'){restoreQuartzGrid(d);snapWebNarrowGlyphs(d)}const header=legacyHeader(d,webProfile,no),[chars,removed,verifiedPageNumber,suspectPageNumber,suspectRows]=footer(d.chars,d.width,d.height,webProfile,no),y=d.quartzGrid?null:splitY(chars,d.width,d.height,split),orientation=direction!=='auto'?direction:
     // A long verified horizontal running title can outweigh an otherwise
     // entirely native-vertical page in the original orientation vote.
@@ -139,7 +173,7 @@ export function extractPage(page,no,{threshold=8,direction='auto',split='auto',w
     last.text===String(Number(last.text))&&Number(last.text)>0&&blocks.slice(0,-1).some(b=>/[^\s\d]/u.test(b.text))){
     result.genericFolio={number:Number(last.text),x:(min(row,'x0')+max(row,'x1'))/2,y:min(row,'y'),size};
   }
-}if(webProfile&&direction==='auto'&&split==='auto'&&webDimensions(d)){if(webTail){const mixed=webMixed(chars,d,result);if(mixed)return mixed}if(orientation==='vertical'&&y===null)webSpaces(result,d);if(result.webGrid||result.blocks[0]?.heading)recoverOverflowTitle(page,result,d,threshold)}return result}
+}if(webProfile&&direction==='auto'&&split==='auto'&&webDimensions(d)){if(webTail){const mixed=webMixed(chars,d,result);if(mixed)return assignPageIds(mixed,no)}if(orientation==='vertical'&&y===null)webSpaces(result,d);if(result.webGrid||result.blocks[0]?.heading)recoverOverflowTitle(page,result,d,threshold)}return assignPageIds(result,no)}
 // Confirm a repeated physical-footer sequence without mutating cached or
 // user-excluded pages. One genuinely empty page (e.g. plate) may interrupt
 // printing but the physical-page offset and typography must continue exactly.

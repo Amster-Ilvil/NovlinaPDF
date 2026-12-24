@@ -396,7 +396,7 @@ function clearReader(){
 }
 function reviewLabel(b){
   const c=b.boundaryReview,labels=[...(b.quoteIssues||[]).map(x=>t(issueNames[x.code]||x.code)),...(c?[t('{level}置信续段 {score} 分',{level:t(c.confidence==='medium'?'中':'低'),score:c.score})]:[])];
-  return 'P'+b.page+' · '+labels.join(' / ')+' · '+b.text.trim().slice(0,34);
+  return (b.segmentId||'P'+b.page)+' · '+labels.join(' / ')+' · '+b.text.trim().slice(0,34);
 }
 function fillReaderNav(blocks){
   const ch=$('chapter-nav'),qr=$('quote-nav'),chValue=ch.value,qValue=qr.value;
