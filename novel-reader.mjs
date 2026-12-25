@@ -2,8 +2,8 @@ import {openNovelBook,renderNovelChapter,consumeNovelHandoff} from './novel-read
 import {createReaderFontStore} from './novel-fonts.mjs';
 const $=s=>document.getElementById(s);
 const scroll=$('reading-scroll'),content=$('chapter-content'),sidebar=$('sidebar'),settings=$('settings');
-const defaults=Object.freeze({theme:'paper',size:'md',spacing:'normal',width:'normal',face:'serif'});
-const choices={theme:['paper','light','dark'],size:['sm','md','lg','xl'],spacing:['compact','normal','loose'],width:['narrow','normal','wide'],face:['serif','sans','mono']};
+const defaults=Object.freeze({theme:'paper',size:'md',spacing:'normal',width:'auto',face:'serif'});
+const choices={theme:['paper','light','dark'],size:['sm','md','lg','xl'],spacing:['compact','normal','loose'],width:['auto','narrow','normal','wide','full'],face:['serif','sans','mono']};
 const mobileQuery=matchMedia('(max-width: 680px), (max-width: 900px) and (pointer: coarse)');
 const mobile=()=>mobileQuery.matches;
 const clamp=(n,min,max)=>Math.min(max,Math.max(min,n));

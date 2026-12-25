@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="novel-reader.css">
 <script type="module" src="novel-reader.mjs"></script>
 </head>
-<body data-theme="paper" data-size="md" data-spacing="normal" data-width="normal" data-face="serif">
+<body data-theme="paper" data-size="md" data-spacing="normal" data-width="auto" data-face="serif">
 <header class="topbar">
  <a class="brand" href="index.html"><span aria-hidden="true">N</span>NovlinaPDF</a>
  <div class="topbar-title"><small>小说阅读器</small><strong id="top-book-title">尚未打开书籍</strong></div>
@@ -64,7 +64,7 @@
   </fieldset>
   <fieldset><legend>字号</legend><div class="seg"><button type="button" data-size-value="sm">小</button><button type="button" data-size-value="md">中</button><button type="button" data-size-value="lg">大</button><button type="button" data-size-value="xl">特大</button></div></fieldset>
   <fieldset><legend>行间距</legend><div class="seg"><button data-spacing-value="compact" type="button">紧凑</button><button data-spacing-value="normal" type="button">标准</button><button data-spacing-value="loose" type="button">宽松</button></div></fieldset>
-  <fieldset><legend>阅读宽度</legend><div class="seg"><button data-width-value="narrow" type="button">窄</button><button data-width-value="normal" type="button">适中</button><button data-width-value="wide" type="button">宽</button></div></fieldset>
+  <fieldset><legend>阅读宽度</legend><div class="seg width-options"><button data-width-value="auto" type="button" title="根据屏幕自动放宽，限制过长的阅读行">自适应（推荐）</button><button data-width-value="narrow" type="button">窄</button><button data-width-value="normal" type="button">标准</button><button data-width-value="wide" type="button">宽版</button><button data-width-value="full" type="button">全宽</button></div><p class="width-hint">自适应随屏幕放宽；全宽占满可用阅读区。手机始终保留安全边距。</p></fieldset>
   <button id="reset-settings" class="btn secondary wide" type="button">恢复默认排版</button>
  </aside>
 </div>
