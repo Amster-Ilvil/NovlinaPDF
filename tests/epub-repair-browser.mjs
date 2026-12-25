@@ -143,9 +143,40 @@ try{
   assert.match(listChapter,/补回占位。/);
   assert.match(listChapter,/插入漏段。/);
   assert.match(listChapter,/〔译文缺口 E001-P0004〕/);
+  await page.locator('#reset').click();
+  const edgeDonor=doc('<h1>第1话　写生</h1><p>边缘甲。</p><p>边缘乙。</p><p>边缘丙。</p>');
+  const edgeTarget='<html xmlns="'+xml+'"><head><title>【标题缺口：E1】</title></head><body><h1>第1话　【标题缺口：E1】</h1><p class="gap">【缺口：E001-P0001】</p><p id="E001-P0002"></p></body></html>';
+  const edgeOpf='<package xmlns="http://www.idpf.org/2007/opf" unique-identifier="book"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="book">'+mockID+'</dc:identifier><dc:title>合成测试书稿</dc:title></metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="one" href="episode1.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="nav"/><itemref idref="one"/></spine></package>';
+  const edgeNav='<html xmlns="'+xml+'" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>目次</title></head><body><nav epub:type="toc"><ol><li><a href="episode1.xhtml">第1话　【标题缺口：E1】</a></li></ol></nav></body></html>';
+  const packEdge=async chapter=>Buffer.from(await (await zip([
+    ['mimetype',M],['META-INF/container.xml',container],['OEBPS/b.opf',edgeOpf],
+    ['OEBPS/nav.xhtml',edgeNav],['OEBPS/episode1.xhtml',chapter]
+  ])).arrayBuffer());
+  await put('donor','edge-source.epub',M,await packEdge(edgeDonor));
+  await put('target','edge-target.epub',M,await packEdge(edgeTarget));
+  await page.locator('#repair-mode').selectOption('auto');
+  await page.locator('#scan').click();
+  await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('拟回填'));
+  assert.match(await page.locator('#summary').innerText(),/对齐 exact_basename/);
+  assert.match(await page.locator('#rows').innerText(),/边缘甲/);
+  await page.locator('#prepare').click();
+  await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('已生成回填副本'));
+  const edgeEpub=await download('epub-download','edge.epub');
+  const edgeZip=readZip(edgeEpub.buffer.slice(edgeEpub.byteOffset,edgeEpub.byteOffset+edgeEpub.byteLength));
+  const edgeChapter=new TextDecoder().decode(await edgeZip.get('OEBPS/episode1.xhtml'));
+  const edgeNavOut=new TextDecoder().decode(await edgeZip.get('OEBPS/nav.xhtml'));
+  assert.match(edgeChapter,/边缘甲。/);
+  assert.match(edgeChapter,/边缘乙。/);
+  assert.match(edgeChapter,/id="E001-P0003"/);
+  assert.match(edgeChapter,/边缘丙。/);
+  assert.match(edgeChapter,/<h1>第1话　写生<\/h1>/);
+  assert.match(edgeNavOut,/第1话　写生/);
+  assert(!/class="[^"]*gap/.test(edgeChapter));
+  assert(!edgeChapter.includes('缺口'));
+
   assert.equal(network.length,count,'Unexpected network requests during file processing');
   assert.deepEqual(errors,[]);
-  console.log('PASS: EPUB repair offline at mobile width; identity, opt-in, exclusions, layout, paired exports, auto/checklist backfill, no requests or stored data.');
+  console.log('PASS: EPUB repair offline at mobile width; identity, opt-in, exclusions, layout, paired exports, auto/checklist backfill, expanded placeholders, no requests or stored data.');
 }finally{
   await browser?.close();
   await new Promise(resolve=>server.close(resolve));
