@@ -59,7 +59,7 @@ function renderLegacy(plan){
 function renderBackfill(plan){
   const frag=document.createDocumentFragment();
   const counts=Object.entries(plan.byState).map(([k,v])=>(stateLabel[k]||k)+' '+v).join('，')||'无';
-  summary.textContent='模式 '+plan.mode+' · 拟回填 '+plan.items.length+' 项（'+counts+'） · 跳过 '+plan.skipped.length+' · 警告 '+plan.warnings.length+' · 问题 '+plan.problems.length;
+  summary.textContent='模式 '+plan.mode+(plan.strategy?' · 对齐 '+plan.strategy:'')+' · 拟回填 '+plan.items.length+' 项（'+counts+'） · 跳过 '+plan.skipped.length+' · 警告 '+plan.warnings.length+' · 问题 '+plan.problems.length;
   for(const item of plan.problems)addRow(frag,'problem',item.id+' · 问题：'+item.reason,item.text);
   for(const item of plan.warnings)addRow(frag,'warning',item.id+' · 警告：译文含短日文片段',item.text);
   for(const item of plan.skipped)addRow(frag,'muted',item.id+' · 跳过：'+item.reason);
