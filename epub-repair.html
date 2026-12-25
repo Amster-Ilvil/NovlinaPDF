@@ -12,19 +12,29 @@
 <main>
   <a href="index.html">← 返回 NovlinaPDF</a>
   <h1>EPUB 漏段回填</h1>
-  <p class="lead">从同一本中日对照 EPUB 补回已确认的普通漏段。已有译文、原目录和样式保留。只下载副本，不覆盖原件。</p>
+  <p class="lead">从对照 EPUB 补回重译稿中的漏段、占位缺口和缺失标题。已有译文、原目录和样式保留。只下载副本，不覆盖原件。</p>
   <p class="privacy">只在此页面的内存中处理文件；不上传、不使用账号、不将书稿写入浏览器存储。</p>
   <section aria-labelledby="files-heading">
-    <h2 id="files-heading">1. 指定三个文件</h2>
+    <h2 id="files-heading">1. 指定文件</h2>
     <fieldset class="files">
       <legend>选择输入</legend>
-      <label for="donor">中日对照 EPUB<input type="file" id="donor" accept=".epub,application/epub+zip" autocomplete="off"></label>
+      <label for="donor">对照 / 中日对照 EPUB<input type="file" id="donor" accept=".epub,application/epub+zip" autocomplete="off"></label>
       <label for="target">纯中文重译 EPUB<input type="file" id="target" accept=".epub,application/epub+zip" autocomplete="off"></label>
-      <label for="gap-list">缺口清单 TXT<input type="file" id="gap-list" accept=".txt,text/plain" autocomplete="off"></label>
+      <label for="gap-list">缺口清单 TXT（可选）<input type="file" id="gap-list" accept=".txt,text/plain" autocomplete="off"></label>
+      <label for="repair-mode">回填模式
+        <select id="repair-mode" autocomplete="off">
+          <option value="detect">自动选择</option>
+          <option value="auto">自动检测缺口</option>
+          <option value="checklist">按缺口清单回填</option>
+          <option value="legacy">普通漏段核对（原模式）</option>
+        </select>
+      </label>
     </fieldset>
     <details>
-      <summary>支持的缺口清单格式</summary>
-      <p>使用含「缺口」小节的 UTF‑8 TXT。每条为制表符分隔的一行，保留段号（如 E001-P0002）与末列原因。只预览清单里已明确标为「普通漏段」「排版漏段」或「导出漏段」的条目；其他条目只显示段号和未纳入状态。</p>
+      <summary>支持的缺口清单与自动检测</summary>
+      <p>不提供清单时，自动模式会找出正文占位（如「〔译文缺口 E001-P0002〕」「〔正文缺口 E001-P0002〕」「〔缺口 E001-P0002〕」）、标题占位「〔标题缺口 E001-TITLE〕」，以及目标章节中缺失的 E###-P#### 段号。</p>
+      <p>广义清单为 UTF‑8 制表符分隔文本，行内含段号或标题号（E###-P#### / E###-TITLE）和末列类别。只回填「正文缺口」「标题缺口」「普通漏段」「排版漏段」「导出漏段」「排版丢段」；「旧译保留」等其他类别会跳过。</p>
+      <p>仍可使用含「缺口」小节的旧版清单。该格式会进入原来的普通漏段核对：只预览「普通漏段」「排版漏段」「导出漏段」「排版丢段」，并需逐段勾选后才生成副本。</p>
     </details>
     <div class="actions">
       <button type="button" id="scan">核对并预览</button>
@@ -32,7 +42,8 @@
     </div>
   </section>
   <section id="preview" hidden aria-labelledby="preview-heading">
-    <h2 id="preview-heading">2. 勾选确认回填的段落</h2>
+    <h2 id="preview-heading">2. 确认回填内容</h2>
+    <p id="summary" class="summary"></p>
     <div id="rows"></div>
     <div class="actions">
       <button type="button" id="prepare" disabled>生成回填副本</button>
