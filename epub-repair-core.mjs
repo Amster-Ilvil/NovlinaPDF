@@ -235,7 +235,8 @@ const BACKFILL_TID=/^(?:V(\d+)-)?E(\d{2,5})-TITLE$/u;
 const CHECK_ID=/^(?:V\d+-)?E\d{2,5}-(?:P\d{3,6}|TITLE)$/u;
 const EMBEDDED_PID=/(?:V\d+-)?E\d{2,5}-P\d{3,6}/u;
 const BODY_PH=/^[\s]*[〔【\[(（]\s*(?:译文|正文|原文(?:段落|此段)?|此段|段落)?(?:缺口|未译|未重译|漏段|缺失)[^〕】\])）]{0,45}[〕】\])）][\s]*$/u;
-const TITLE_PH=/(?:（【标题缺口】|[〔【\[(（]\s*(?:分[段部])?(?:原?标题(?:内容)?缺口|原题缺口|缺口|标题缺失)(?:[：:\s]*(?:(?:V\d+-)?E\d{1,5}(?:-(?:TITLE|P\d{3,6}))?|S\d+))?\s*[〕】\])）])/u;
+const TITLE_GAP_WORD='(?:分[段部])?(?:原?标题(?:内容)?缺口|原题缺口|标题缺失|缺失标题|未译标题|待补译标题|旧译标题保留|缺口|TITLE_GAP|MISSING_TITLE)';
+const TITLE_PH=new RegExp('(?:（【标题缺口】|【'+TITLE_GAP_WORD+'[^】]{0,40}】|\\['+TITLE_GAP_WORD+'[^\\]]{0,40}\\]|〔'+TITLE_GAP_WORD+'[^〕]{0,40}〕|（'+TITLE_GAP_WORD+'[^）]{0,40}）|\\('+TITLE_GAP_WORD+'[^)]{0,40}\\))','u');
 const TITLE_EMBEDDED_PID=/(?:V\d+-)?E\d{2,5}-P\d{3,6}/u;
 const EP_FILE=/(?:episode|ep|e|ch|chapter)[_-]?0*(\d+)\.x?html?$/iu;
 const FILLABLE=new Set(['正文缺口','标题缺口','缺口','译文缺口','未重译缺口','gap','缺口（未能完整重译）','缺口（未完整重译）','缺口（插入位置）','排除','普通漏段','排版漏段','导出漏段','排版丢段']);
@@ -298,27 +299,24 @@ function titleMatch(text){
   return m?{text:m[0],index:m.index??orig.indexOf(m[0])}:null;
 }
 
+function numericTitlePrefix(text){
+  const m=String(text??'').match(/^(第\s*0*\d+\s*[话章回节]|0*\d+[A-Za-z]?)([ \t\u3000]*)/u);
+  if(!m)return null;
+  const num=Number((m[1].match(/\d+/u)||[])[0]);
+  return {raw:m[0],label:m[1],sep:m[2]||'',num:Number.isFinite(num)?num:null};
+}
+
 function smartMergeTitle(oldTitle,ph,donorTitle){
   const orig=String(oldTitle??'');
-  const donor=String(donorTitle??'');
+  const donor=String(donorTitle??'').trim();
   const at=ph?orig.indexOf(ph):-1;
-  const prefixRaw=at>=0?orig.slice(0,at):'';
-  const suffix=at>=0?orig.slice(at+ph.length).trim():'';
-  const prefix=prefixRaw.trim();
-  let merged;
-  if(!prefix&&!suffix)merged=donor;
-  else if(prefix&&donor.startsWith(prefix))merged=donor;
-  else{
-    const pre=prefix.match(/^(?:第\s*0*(\d+)\s*[话章回节]|0*(\d+)(?:[A-Za-z])?)$/u);
-    const don=donor.match(/^(?:第\s*0*(\d+)\s*[话章回节]|0*(\d+)[\s　：:.、-]+)/u);
-    if(pre&&don&&(pre[1]||pre[2])===(don[1]||don[2]))merged=donor;
-    else{
-      const sep=orig.includes('　')?'　':(prefix?' ':'');
-      merged=prefix?prefix+sep+donor:donor;
-    }
-  }
-  if(suffix&&!merged.endsWith(suffix))merged=merged+' '+suffix;
-  return merged;
+  const before=at>=0?orig.slice(0,at):'';
+  const pre=numericTitlePrefix(before);
+  if(!pre)return donor;
+  const don=numericTitlePrefix(donor);
+  if(don||donor.startsWith(pre.label)||donor.startsWith(pre.raw.trim()))return donor;
+  const sep=pre.sep||(orig.includes('\u3000')?'\u3000':' ');
+  return pre.label+sep+donor;
 }
 
 export function resolveTitlePlaceholder(headingText,donorTitle){
@@ -599,9 +597,14 @@ function indexTargetChapter(n,href,doc){
     paras.set(id,{chapter:n,href,text,placeholder:true,empty:emptyPid,pnum,elId:pid,matchText:text,gapClass:cls.includes('gap')});
   }
   let title=null;
+  const titleEl=nodes(doc,'title',XHTML)[0]||doc.getElementsByTagName('title')[0];
+  const docTitle=titleEl?richText(titleEl):'';
   for(const h of body.getElementsByTagName('*')){
     if(h.namespaceURI===XHTML&&HEADING.test(h.localName)){
-      const text=richText(h), found=titleMatch(text);
+      const headingText=richText(h);
+      const headingFound=titleMatch(headingText), titleFound=titleMatch(docTitle);
+      const found=headingFound||titleFound;
+      const text=headingFound?headingText:(titleFound?docTitle:headingText);
       const hid=h.getAttribute('id')||'';
       const tid=tidParts(hid)?hid:formatTid(meta);
       let pnum=null;
@@ -609,9 +612,13 @@ function indexTargetChapter(n,href,doc){
         const emb=found.text.match(TITLE_EMBEDDED_PID);
         if(emb)pnum=pidParts(emb[0])?.p??null;
       }
-      title={id:tid,text,placeholder:found?found.text:null,href,pnum,orig:text};
+      title={id:tid,text,placeholder:found?found.text:null,href,pnum,orig:text,heading:headingText,docTitle};
       break;
     }
+  }
+  if(!title&&(titleMatch(docTitle)||docTitle)){
+    const found=titleMatch(docTitle);
+    title={id:formatTid(meta),text:docTitle,placeholder:found?found.text:null,href,pnum:null,orig:docTitle,heading:'',docTitle};
   }
   return {href,paras,ids,occupied,title,meta};
 }
@@ -822,22 +829,23 @@ export async function exportBackfill(plan,pack){
     }else if(item.state==='title'){
       const doc=await chapterDoc(href);
       const info=plan.targetChapters[item.chapter-1]?.title;
-      const orig=info?.text||item.orig||'';
+      const headingOrig=info?.heading||info?.text||item.orig||'';
+      const titleOrig=info?.docTitle||'';
+      const orig=titleMatch(headingOrig)?headingOrig:(titleMatch(titleOrig)?titleOrig:(info?.text||item.orig||headingOrig||titleOrig));
       const resolved=resolveTitlePlaceholder(orig||item.placeholder||'',item.text);
       let found=false;
       for(const el of bodyOf(doc).getElementsByTagName('*')){
-        if(el.namespaceURI===XHTML&&HEADING.test(el.localName)&&titleMatch(richText(el))){
+        if(el.namespaceURI!==XHTML||!HEADING.test(el.localName))continue;
+        const ht=richText(el);
+        if(titleMatch(ht)||ht===headingOrig||ht===orig||!found){
           setElementText(doc,el,resolved.newTitle);found=true;break;
         }
       }
-      if(!found){problems.push({id,reason:'title placeholder not found in chapter'});continue;}
-      for(const tel of [...doc.getElementsByTagName('title'),...nodes(doc,'title',XHTML)]){
-        const tOld=richText(tel), foundPh=titleMatch(tOld);
-        if(foundPh)setElementText(doc,tel,tOld.replace(foundPh.text,resolved.replacement));
-        else if(tOld===orig)setElementText(doc,tel,resolved.newTitle);
-      }
-      item.resolved=resolved;item.origHeading=orig;
-      titleUpdates.set(href,{orig,newTitle:resolved.newTitle,prefix:resolved.prefix,replacement:resolved.replacement,placeholder:resolved.orig?titleMatch(orig)?.text:item.placeholder});
+      const titleEls=[...new Set([...doc.getElementsByTagName('title'),...nodes(doc,'title',XHTML)])];
+      for(const tel of titleEls)setElementText(doc,tel,resolved.newTitle);
+      if(!found&&!titleEls.length){problems.push({id,reason:'title placeholder not found in chapter'});continue;}
+      item.resolved=resolved;item.origHeading=headingOrig||orig;
+      titleUpdates.set(href,{orig:headingOrig||orig,origTitle:titleOrig,newTitle:resolved.newTitle,prefix:resolved.prefix,replacement:resolved.replacement,placeholder:titleMatch(orig)?.text||item.placeholder});
       applied.push(item);
     }
   }
@@ -851,7 +859,7 @@ export async function exportBackfill(plan,pack){
       try{doc=parseLoose(s);}catch{
         for(const [,info] of titleUpdates){
           if(info.orig&&s.includes(info.orig)){s=s.split(info.orig).join(xmlEsc(info.newTitle));changed=true;}
-          else if(info.placeholder&&s.includes(info.placeholder)){s=s.split(info.placeholder).join(xmlEsc(info.replacement));changed=true;}
+          else if(info.origTitle&&s.includes(info.origTitle)){s=s.split(info.origTitle).join(xmlEsc(info.newTitle));changed=true;}
         }
         if(changed)decoded.set(name,s);
         continue;
@@ -860,8 +868,8 @@ export async function exportBackfill(plan,pack){
       for(const a of [...nodes(doc,'a',XHTML),...doc.getElementsByTagName('a')]){
         const resolved=resolveHref(base,a.getAttribute('href'));
         if(!titleUpdates.has(resolved))continue;
-        const info=titleUpdates.get(resolved), aTxt=richText(a).trim();
-        if(titleMatch(aTxt)||aTxt===info.orig){setElementText(doc,a,info.newTitle);changed=true;}
+        const info=titleUpdates.get(resolved);
+        setElementText(doc,a,info.newTitle);changed=true;
       }
       for(const np of [...doc.getElementsByTagName('navPoint')]){
         let content=null, textEl=null;
@@ -873,12 +881,13 @@ export async function exportBackfill(plan,pack){
         if(!content||!textEl)continue;
         const resolved=resolveHref(base,content.getAttribute('src'));
         if(!titleUpdates.has(resolved))continue;
-        const info=titleUpdates.get(resolved), tTxt=(textEl.textContent||'').trim();
-        if(titleMatch(tTxt)||tTxt===info.orig){textEl.textContent=info.newTitle;changed=true;}
+        const info=titleUpdates.get(resolved);
+        textEl.textContent=info.newTitle;changed=true;
       }
       if(!changed){
         for(const [,info] of titleUpdates){
-          if(info.placeholder&&s.includes(info.placeholder)){s=s.split(info.placeholder).join(xmlEsc(info.replacement));changed=true;}
+          if(info.orig&&s.includes(info.orig)){s=s.split(info.orig).join(xmlEsc(info.newTitle));changed=true;}
+          else if(info.origTitle&&s.includes(info.origTitle)){s=s.split(info.origTitle).join(xmlEsc(info.newTitle));changed=true;}
         }
         if(changed)decoded.set(name,s);
         continue;
