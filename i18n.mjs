@@ -1,6 +1,12 @@
 // UI strings only. Book text, metadata values, filenames and exports never enter
 // the static binder. Named parameters are interpolated once as text, never HTML.
 const rows=`
+小说阅读器|小説リーダー|Novel reader
+打开阅读|リーダーで開く|Open in reader
+继续打开阅读|リーダーを開く|Continue to reader
+已在新标签页打开阅读。|新しいタブでリーダーを開きました。|Opened the reader in a new tab.
+书稿已准备好，请点击继续打开阅读。|書籍の準備ができました。リーダーを開いてください。|Book prepared. Continue to open the reader.
+打开阅读失败：{error}|リーダーを開けません：{error}|Could not open the reader: {error}
 EPUB 漏段回填|EPUB 欠落段落の補完|Repair missing EPUB paragraphs
 PDF 文字工作台|PDF テキストワークスペース|PDF text workspace
 文件与页面|ファイルとページ|File and pages

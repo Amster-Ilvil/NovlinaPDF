@@ -1,20 +1,22 @@
+import {beginNovelReader,launchNovelReader,cancelNovelReader} from './novel-reader-launch.mjs';
+let pendingNovelRead=null;
 import {bindStatic,getLanguage,setLanguage,t} from './i18n.mjs';
 
-const $=id=>document.getElementById(id),inputs=[$('old-json'),$('new-json')],exports=[...document.querySelectorAll('[data-export]')],PAGE_SIZE=50,MAX_FILE=32*1024*1024;
+const $=id=>document.getElementById(id),inputs=[$('old-json'),$('new-json')],exports=[...document.querySelectorAll('[data-export],[data-reader]')],PAGE_SIZE=50,MAX_FILE=32*1024*1024;
 const language=$('ui-language');language.value=getLanguage();bindStatic(document);
 let worker=null,busy=false,scanned=false,epoch=0,state=null,pageData=null,offset=0,selected=new Set(),manualMappings=new Map(),searchTimer=null;
 
 function status(message){$('status').textContent=message}
-function createWorker(){worker=new Worker(new URL('./translation-backfill-worker.mjs',import.meta.url),{type:'module'});worker.onmessage=({data})=>receive(data);worker.onerror=event=>{busy=false;status(event.message||'回填 Worker 异常');updateUi()}}
+function createWorker(){worker=new Worker(new URL('./translation-backfill-worker.mjs',import.meta.url),{type:'module'});worker.onmessage=({data})=>receive(data);worker.onerror=event=>{cancelNovelReader(pendingNovelRead);pendingNovelRead=null;busy=false;status(event.message||'回填 Worker 异常');updateUi()}}
 function send(type,data={}){if(!worker)throw Error('回填引擎尚未启动');worker.postMessage({type,...data})}
-function terminate(){worker?.terminate();worker=null}
+function terminate(){cancelNovelReader(pendingNovelRead);pendingNovelRead=null;$('reader-fallback').hidden=true;worker?.terminate();worker=null}
 function setBusy(value){busy=value;$('progress').hidden=!value;$('cancel').disabled=!value;updateUi()}
 function updateUi(){
   $('compare').disabled=busy||inputs.some(input=>!input.files?.[0]);
   $('apply-all').disabled=busy||!scanned||!state?.counts.ready;
   $('apply-selected').disabled=busy||!scanned||!selected.size;
   $('undo').disabled=busy||!state?.undoAvailable;$('redo').disabled=busy||!state?.redoAvailable;
-  for(const button of exports){const format=button.dataset.export;button.disabled=busy||!scanned||(format==='txt'&&!state?.canExportTxt)||(format==='epub'&&!state?.canExportEpub)}
+  for(const button of exports){const format=button.dataset.export||'epub';button.disabled=busy||!scanned||(format==='txt'&&!state?.canExportTxt)||(format==='epub'&&!state?.canExportEpub)}
   $('previous').disabled=busy||!pageData||offset<=0;
   $('next').disabled=busy||!pageData||offset+PAGE_SIZE>=pageData.total;
 }
@@ -105,9 +107,10 @@ function receive(message){
     setBusy(false);selected.clear();showState(message.state);status(t('已回填 {n} 段',{n:message.patchCount}));requestPage(offset);return;
   }
   if(message.type==='download'){
+    if(pendingNovelRead){const job=pendingNovelRead;launchNovelReader(job,message.blob,message.name).then(out=>{if(pendingNovelRead!==job)return;if(!out.opened){$('reader-fallback').href=out.url;$('reader-fallback').hidden=false;status(t('书稿已准备好，请点击继续打开阅读。'))}else status(t('已在新标签页打开阅读。'))}).catch(e=>{cancelNovelReader(job);if(pendingNovelRead===job)status(t('打开阅读失败：{error}',{error:e.message}))}).finally(()=>{if(pendingNovelRead===job){pendingNovelRead=null;setBusy(false);showState(message.state)}});return;}
     setBusy(false);updateDownload(URL.createObjectURL(message.blob),message.name);showState(message.state);status(t('文件已生成'));return;
   }
-  if(message.type==='error'){setBusy(false);status(message.message);updateUi()}
+  if(message.type==='error'){cancelNovelReader(pendingNovelRead);pendingNovelRead=null;setBusy(false);status(message.message);updateUi()}
 }
 async function compare(){
   const files=inputs.map(input=>input.files?.[0]);
@@ -136,7 +139,7 @@ $('undo').addEventListener('click',()=>{send('undo');setBusy(true)});$('redo').a
 $('previous').addEventListener('click',()=>requestPage(offset-PAGE_SIZE));$('next').addEventListener('click',()=>requestPage(offset+PAGE_SIZE));
 $('filter').addEventListener('change',()=>{selected.clear();requestPage(0)});
 $('search').addEventListener('input',()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>{selected.clear();requestPage(0)},220)});
-for(const button of exports)button.addEventListener('click',()=>{setBusy(true);status(t('正在生成文件…'));send('export',{format:button.dataset.export})});
+for(const button of exports)button.addEventListener('click',()=>{if(button.dataset.reader){$('reader-fallback').hidden=true;pendingNovelRead=beginNovelReader()}setBusy(true);status(t('正在生成文件…'));send('export',{format:button.dataset.export||'epub'})});
 document.addEventListener('keydown',event=>{
   if(!(event.ctrlKey||event.metaKey)||event.altKey)return;
   if(event.target.closest('input,textarea,select,[contenteditable="true"]'))return;

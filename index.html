@@ -293,6 +293,7 @@
       <div class="studio-caption">PDF 文字工作台</div>
       <div class="topbar-meta">
         <a class="badge" href="epub-repair.html">EPUB 漏段回填</a>
+        <a class="badge" href="novel-reader.html">小说阅读器</a>
         <select id="ui-language" autocomplete="off" aria-label="界面语言"><option value="zh-CN" lang="zh-CN">简体中文</option><option value="ja" lang="ja">日本語</option><option value="en" lang="en">English</option></select>
         <span class="badge"><span class="badge-dot" aria-hidden="true"></span>本地处理</span>
       </div>
@@ -479,6 +480,8 @@
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
               导出 EPUB
             </button>
+            <button data-reader="true" disabled>打开阅读</button>
+            <a id="reader-fallback" href="novel-reader.html" target="_blank" rel="noopener" hidden>继续打开阅读</a>
           </div>
           <small class="hint-text">复杂版式或损坏文字需复核；修改处理参数后请重新处理。</small>
         </section>

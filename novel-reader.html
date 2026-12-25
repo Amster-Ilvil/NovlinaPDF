@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; img-src 'none'; frame-src 'none'">
+<title>小说阅读器 · NovlinaPDF</title>
+<link rel="stylesheet" href="novel-reader.css">
+<script type="module" src="novel-reader.mjs"></script>
+</head>
+<body data-theme="paper" data-size="md" data-spacing="normal" data-width="normal" data-face="serif">
+<header class="topbar">
+ <a class="brand" href="index.html"><span aria-hidden="true">N</span>NovlinaPDF</a>
+ <div class="topbar-title"><small>小说阅读器</small><strong id="top-book-title">尚未打开书籍</strong></div>
+ <div class="top-actions"><button type="button" id="toggle-sidebar" disabled aria-controls="sidebar" aria-expanded="false" class="icon-btn"><span aria-hidden="true">☰</span> 目录</button><button type="button" id="toggle-settings" disabled aria-controls="settings" aria-expanded="false" class="icon-btn">Aa <span>阅读设置</span></button><input type="file" id="book-file" accept=".epub,.txt,application/epub+zip,text/plain" class="sr-only"><label for="book-file" class="btn primary">打开文件</label></div>
+</header>
+<main id="welcome" class="welcome">
+ <div class="welcome-card" id="drop-zone">
+  <span class="book-emblem" aria-hidden="true"><i></i><i></i></span>
+  <p class="eyebrow">NOVLINAPDF · READER</p><h1>在这里，安静地读一本书。</h1>
+  <p>从本地选择 EPUB 或 TXT，或直接阅读 NovlinaPDF 提取和回填后的书稿。</p>
+  <label for="book-file" class="btn primary large">选择小说文件</label>
+  <p class="muted">也可以将文件拖放到此处</p>
+  <div class="privacy">✓ 本地解析 · 不上传 · 不覆盖原件</div>
+ </div>
+ <div class="welcome-features"><div><strong>自由排版</strong><p>字号、字体、行距与纸面颜色随时调整。</p></div><div><strong>快速定位</strong><p>利用目录、全文搜索或书签跳转。</p></div><div><strong>接续阅读</strong><p>仅在本机记录进度，重新打开相同文件即可继续。</p></div></div>
+</main>
+<div id="status" role="status" aria-live="polite" class="status" hidden></div>
+<div id="workspace" class="workspace" hidden>
+ <aside id="sidebar" aria-label="小说导航">
+  <div class="library-info"><p class="eyebrow">当前书籍</p><h2 id="book-title"></h2><p id="book-meta"></p></div>
+  <div class="tabs" role="tablist" aria-label="导航视图"><button role="tab" id="tab-toc" aria-selected="true" aria-controls="pane-toc" data-pane="toc">目录</button><button role="tab" id="tab-bookmarks" aria-selected="false" aria-controls="pane-bookmarks" data-pane="bookmarks">书签</button><button role="tab" id="tab-search" aria-selected="false" aria-controls="pane-search" data-pane="search">搜索</button></div>
+  <div id="pane-toc" class="pane" role="tabpanel" aria-labelledby="tab-toc"><p class="pane-info" id="toc-info"></p><nav id="toc-list" aria-label="章节目录"></nav></div>
+  <div id="pane-bookmarks" class="pane" role="tabpanel" aria-labelledby="tab-bookmarks" hidden><button id="add-bookmark" type="button" class="btn secondary wide">＋ 标记当前位置</button><p class="pane-info">书签仅保存在本机。</p><div id="bookmark-list"></div></div>
+  <div id="pane-search" class="pane" role="tabpanel" aria-labelledby="tab-search" hidden><form id="search-form"><label for="search-input" class="sr-only">全文检索关键词</label><input id="search-input" type="search" placeholder="搜索小说正文…" maxlength="120"><button type="submit" class="btn primary">搜索</button></form><p id="search-info" class="pane-info"></p><div id="search-results"></div></div>
+  <div class="sidebar-foot"><span>进度与书签保存在当前浏览器</span><button id="clear-history" type="button" class="text-btn">清除本书记录</button></div>
+ </aside>
+ <section class="reader-shell">
+  <div class="reader-head"><div class="chapter-label"><p class="eyebrow">当前章节</p><strong id="chapter-name"></strong></div><button id="bookmark-current" type="button" class="btn secondary" aria-label="标记当前位置">☆ <span>书签</span></button></div>
+  <div class="reading-scroll" id="reading-scroll" tabindex="0" aria-label="章节阅读内容">
+   <article id="reading-paper" class="reading-paper"><div id="chapter-content"></div><div class="chapter-end"><span aria-hidden="true">◇</span><p>章节结束</p><button id="next-inline" type="button" class="btn secondary">下一章 →</button></div></article>
+  </div>
+  <div class="reader-foot">
+   <div class="chapter-nav"><button type="button" id="prev" class="btn secondary">← 上一章</button><span id="chapter-position"></span><button type="button" id="next" class="btn secondary">下一章 →</button></div>
+   <div class="progress-row"><label for="reading-progress" class="sr-only">全书章节进度</label><input id="reading-progress" type="range" min="0" max="1000" value="0" step="1"><output id="progress-value">0%</output></div>
+  </div>
+ </section>
+ <aside id="settings" aria-label="阅读设置" hidden>
+  <div class="settings-head"><h2>阅读设置</h2><button id="close-settings" type="button" aria-label="关闭阅读设置" class="text-btn">×</button></div>
+  <fieldset><legend>纸面主题</legend><div class="theme-grid"><button data-theme-value="paper" class="theme paper" type="button">米白</button><button data-theme-value="light" class="theme light" type="button">明亮</button><button data-theme-value="dark" class="theme dark" type="button">深色</button></div></fieldset>
+  <fieldset><legend>字体</legend><select id="font-face" aria-label="阅读字体"><option value="serif">宋体 / 衬线</option><option value="sans">黑体 / 无衬线</option><option value="mono">等宽字体</option></select></fieldset>
+  <fieldset><legend>字号</legend><div class="seg"><button type="button" data-size-value="sm">小</button><button type="button" data-size-value="md">中</button><button type="button" data-size-value="lg">大</button><button type="button" data-size-value="xl">特大</button></div></fieldset>
+  <fieldset><legend>行间距</legend><div class="seg"><button data-spacing-value="compact" type="button">紧凑</button><button data-spacing-value="normal" type="button">标准</button><button data-spacing-value="loose" type="button">宽松</button></div></fieldset>
+  <fieldset><legend>阅读宽度</legend><div class="seg"><button data-width-value="narrow" type="button">窄</button><button data-width-value="normal" type="button">适中</button><button data-width-value="wide" type="button">宽</button></div></fieldset>
+  <button id="reset-settings" class="btn secondary wide" type="button">恢复默认排版</button>
+ </aside>
+</div>
+</body></html>

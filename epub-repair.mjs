@@ -1,3 +1,5 @@
+import {beginNovelReader,launchNovelReader,cancelNovelReader} from './novel-reader-launch.mjs';
+let novelOutput=null,novelJob=null;
 import {prepareRepair,exportRepair,prepareBackfill,exportBackfill,detectRepairMode} from './epub-repair-core.mjs';
 import {zip} from './epub-v050.js';
 import {scanRepairZip} from './epub-repair-zip.mjs';
@@ -113,6 +115,7 @@ async function importZip(file){
   }
 }
 function discardDownloads(){
+  cancelNovelReader(novelJob);novelJob=null;novelOutput=null;$('read-result').hidden=true;$('reader-fallback').hidden=true;
   for(const u of urls.splice(0))URL.revokeObjectURL(u);
   $('download-panel').hidden=true;
   for(const a of [epub,txt]){a.hidden=true;a.removeAttribute('href');a.removeAttribute('download');}
@@ -228,6 +231,7 @@ make.addEventListener('click',async()=>{
     for(const [el,file,suffix] of [[epub,result.epub,'.epub'],[txt,result.txt,'.txt']]){
       const u=URL.createObjectURL(file);urls.push(u);el.href=u;el.download=result.base+suffix;el.hidden=false;
     }
+    novelOutput={blob:result.epub,name:result.base+'.epub'};$('read-result').hidden=false;$('read-result').disabled=false;
     $('download-panel').hidden=false;setStep(2);
     if(job.kind==='legacy')status.textContent='已生成 '+selection.size+' 段的回填副本。可分别下载 EPUB 和 TXT。';
     else{
@@ -268,3 +272,10 @@ updateFiles();
 modeSelect.addEventListener('change',()=>clear());
 $('reset').addEventListener('click',()=>clear({inputs:true}));
 addEventListener('pagehide',()=>clear({inputs:true}));
+
+$('read-result').addEventListener('click',async()=>{
+  if(!novelOutput||novelJob)return;const job=beginNovelReader();novelJob=job;const out=novelOutput;$('reader-fallback').hidden=true;$('read-result').disabled=true;
+  try{const result=await launchNovelReader(job,out.blob,out.name);if(novelJob!==job)return;if(!result.opened){$('reader-fallback').href=result.url;$('reader-fallback').hidden=false;status.textContent='书稿已准备好，请点击继续打开阅读。';}else status.textContent='已在新标签页打开阅读。';}
+  catch(e){cancelNovelReader(job);if(novelJob===job)status.textContent='打开阅读失败：'+e.message;}
+  finally{if(novelJob===job){novelJob=null;$('read-result').disabled=false;}}
+});
