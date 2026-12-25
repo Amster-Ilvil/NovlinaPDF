@@ -88,8 +88,64 @@ try{
   await page.locator('#reset').click();
   assert(await page.locator('#epub-download').isHidden());
   assert.equal(await page.locator('#donor').inputValue(),'');
+
+  const navDoc='<html xmlns="'+xml+'" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>目次</title></head><body><nav epub:type="toc"><ol><li><a href="E001.xhtml">第1话　〔标题缺口 E001-TITLE〕</a></li></ol></nav></body></html>';
+  const ncxDoc='<?xml version="1.0" encoding="UTF-8"?><ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><docTitle><text>合成测试书稿</text></docTitle><navMap><navPoint id="np1" playOrder="1"><navLabel><text>第1话　〔标题缺口 E001-TITLE〕</text></navLabel><content src="E001.xhtml"/></navPoint></navMap></ncx>';
+  const donorGeneral=doc('<h1 xml:lang="ja">第一話　写生</h1><h1 xml:lang="zh-CN">第1话　写生</h1><p lang="zh">已有一。</p><p lang="ja">甲。</p><p lang="zh">补回占位。</p><p lang="ja">乙。</p><p lang="zh">插入漏段。</p><p lang="ja">丙。</p><p lang="zh">这是一段足够长的中文译文です。</p><p lang="ja">丁。</p>');
+  const targetGeneral='<html xmlns="'+xml+'"><head><title>〔标题缺口 E001-TITLE〕</title></head><body><h1>第1话　〔标题缺口 E001-TITLE〕</h1><p id="E001-P0001">已有一。</p><p id="E001-P0002">〔正文缺口 E001-P0002〕</p><p id="E001-P0004">〔译文缺口 E001-P0004〕</p></body></html>';
+  const generalOpf=id=>'<package xmlns="http://www.idpf.org/2007/opf" unique-identifier="book"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="book">'+id+'</dc:identifier><dc:title>合成测试书稿</dc:title></metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/><item id="one" href="E001.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="nav"/><itemref idref="one"/></spine></package>';
+  const packGeneral=async(chapter,id=mockID)=>Buffer.from(await (await zip([
+    ['mimetype',M],['META-INF/container.xml',container],['OEBPS/b.opf',generalOpf(id)],
+    ['OEBPS/nav.xhtml',navDoc],['OEBPS/toc.ncx',ncxDoc],['OEBPS/E001.xhtml',chapter]
+  ])).arrayBuffer());
+  const [donorAuto,targetAuto]=await Promise.all([packGeneral(donorGeneral),packGeneral(targetGeneral)]);
+  await put('donor','general-source.epub',M,donorAuto);
+  await put('target','general-target.epub',M,targetAuto);
+  await page.locator('#scan').click();
+  await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('拟回填'));
+  assert.match(await page.locator('#summary').innerText(),/模式 auto/);
+  assert.match(await page.locator('#rows').innerText(),/补回占位/);
+  assert.match(await page.locator('#rows').innerText(),/插入漏段/);
+  assert.match(await page.locator('#rows').innerText(),/警告/);
+  assert(!(await page.locator('#prepare').isDisabled()));
+  await page.locator('#prepare').click();
+  await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('已生成回填副本'));
+  assert.match(await page.locator('#status').innerText(),/替换正文占位/);
+  assert.match(await page.locator('#status').innerText(),/插入缺失段落/);
+  assert.match(await page.locator('#status').innerText(),/回填标题/);
+  const autoEpub=await download('epub-download','auto.epub');
+  const autoZip=readZip(autoEpub.buffer.slice(autoEpub.byteOffset,autoEpub.byteOffset+autoEpub.byteLength));
+  const autoChapter=new TextDecoder().decode(await autoZip.get('OEBPS/E001.xhtml'));
+  const autoNav=new TextDecoder().decode(await autoZip.get('OEBPS/nav.xhtml'));
+  const autoNcx=new TextDecoder().decode(await autoZip.get('OEBPS/toc.ncx'));
+  assert.match(autoChapter,/补回占位。/);
+  assert.match(autoChapter,/id="E001-P0003"/);
+  assert.match(autoChapter,/插入漏段。/);
+  assert.match(autoChapter,/这是一段足够长的中文译文です。/);
+  assert.match(autoChapter,/<h1>第1话　写生<\/h1>/);
+  assert.match(autoNav,/第1话　写生/);
+  assert.match(autoNcx,/第1话　写生/);
+  assert(!autoChapter.includes('缺口'));
+
+  await page.locator('#reset').click();
+  const checklistGeneral='第一话\tE001-P0002\t正文缺口\n第一话\tE001-P0003\t排版漏段\n第一话\tE001-TITLE\t标题缺口\n第一话\tE001-P0001\t旧译保留\n';
+  await put('donor','general-source.epub',M,donorAuto);
+  await put('target','general-target.epub',M,targetAuto);
+  await put('gap-list','Dirty_旧译保留及缺口清单.txt','text/plain',Buffer.from(checklistGeneral));
+  await page.locator('#scan').click();
+  await page.waitForFunction(()=>document.querySelector('#summary').textContent.includes('模式 checklist'));
+  assert.match(await page.locator('#rows').innerText(),/旧译保留/);
+  await page.locator('#prepare').click();
+  await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('已生成回填副本'));
+  const listEpub=await download('epub-download','checklist.epub');
+  const listZip=readZip(listEpub.buffer.slice(listEpub.byteOffset,listEpub.byteOffset+listEpub.byteLength));
+  const listChapter=new TextDecoder().decode(await listZip.get('OEBPS/E001.xhtml'));
+  assert.match(listChapter,/补回占位。/);
+  assert.match(listChapter,/插入漏段。/);
+  assert.match(listChapter,/〔译文缺口 E001-P0004〕/);
+  assert.equal(network.length,count,'Unexpected network requests during file processing');
   assert.deepEqual(errors,[]);
-  console.log('PASS: EPUB repair offline at mobile width; identity, opt-in, exclusions, layout, paired exports, no requests or stored data.');
+  console.log('PASS: EPUB repair offline at mobile width; identity, opt-in, exclusions, layout, paired exports, auto/checklist backfill, no requests or stored data.');
 }finally{
   await browser?.close();
   await new Promise(resolve=>server.close(resolve));
