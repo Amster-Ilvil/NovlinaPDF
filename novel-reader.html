@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="novel-reader.css">
 <script type="module" src="novel-reader.mjs"></script>
 </head>
-<body data-theme="paper" data-size="md" data-spacing="normal" data-width="auto" data-face="serif">
+<body data-theme="paper" data-size="md" data-spacing="normal" data-width="standard" data-face="serif">
 <header class="topbar">
  <a class="brand" href="index.html"><span aria-hidden="true">N</span>NovlinaPDF</a>
  <div class="topbar-title"><small>小说阅读器</small><strong id="top-book-title">尚未打开书籍</strong></div>
@@ -39,7 +39,7 @@
   <div class="reader-head"><div class="chapter-label"><p class="eyebrow">当前章节</p><strong id="chapter-name"></strong></div><button id="bookmark-current" type="button" class="btn secondary" aria-label="标记当前位置">☆ <span>书签</span></button></div>
   <button type="button" id="exit-immersive" class="btn secondary" aria-label="退出沉浸阅读" hidden>显示工具栏</button>
   <div class="reading-scroll" id="reading-scroll" tabindex="0" aria-label="章节阅读内容">
-   <article id="reading-paper" class="reading-paper"><div id="chapter-content"></div><div class="chapter-end"><span aria-hidden="true">◇</span><p>章节结束</p><button id="next-inline" type="button" class="btn secondary">下一章 →</button></div></article>
+   <article id="reading-paper" class="reading-paper"><div id="width-handle-left" class="width-handle left" data-side="left" role="separator" aria-label="拖动左侧调整阅读宽度" aria-orientation="vertical" aria-controls="reading-paper" aria-valuemin="420" aria-valuemax="420" aria-valuenow="420" tabindex="0" title="拖动调宽 · 双击复位 · 方向键精调"><span aria-hidden="true"></span></div><div id="width-handle-right" class="width-handle right" data-side="right" role="separator" aria-label="拖动右侧调整阅读宽度" aria-orientation="vertical" aria-controls="reading-paper" aria-valuemin="420" aria-valuemax="420" aria-valuenow="420" tabindex="0" title="拖动调宽 · 双击复位 · 方向键精调"><span aria-hidden="true"></span></div><div id="chapter-content"></div><div class="chapter-end"><span aria-hidden="true">◇</span><p>章节结束</p><button id="next-inline" type="button" class="btn secondary">下一章 →</button></div></article>
   </div>
   <div class="reader-foot">
    <div class="chapter-nav"><button type="button" id="prev" class="btn secondary">← 上一章</button><span id="chapter-position"></span><button type="button" id="next" class="btn secondary">下一章 →</button></div>
@@ -64,7 +64,7 @@
   </fieldset>
   <fieldset><legend>字号</legend><div class="seg"><button type="button" data-size-value="sm">小</button><button type="button" data-size-value="md">中</button><button type="button" data-size-value="lg">大</button><button type="button" data-size-value="xl">特大</button></div></fieldset>
   <fieldset><legend>行间距</legend><div class="seg"><button data-spacing-value="compact" type="button">紧凑</button><button data-spacing-value="normal" type="button">标准</button><button data-spacing-value="loose" type="button">宽松</button></div></fieldset>
-  <fieldset><legend>阅读宽度</legend><div class="seg width-options"><button data-width-value="auto" type="button" title="根据屏幕自动放宽，限制过长的阅读行">自适应（推荐）</button><button data-width-value="narrow" type="button">窄</button><button data-width-value="normal" type="button">标准</button><button data-width-value="wide" type="button">宽版</button><button data-width-value="full" type="button">全宽</button></div><p class="width-hint">自适应随屏幕放宽；全宽占满可用阅读区。手机始终保留安全边距。</p></fieldset>
+  <fieldset><legend>阅读宽度</legend><div class="seg width-options"><button data-width-value="standard" type="button" title="随屏幕宽度调整并限制行长">标准</button><button data-width-value="wide" type="button" title="占满可用阅读区，保留舒适边距">宽版</button></div><div class="width-state"><output id="width-status" aria-live="off">标准</output><button id="reset-width" type="button" class="text-btn" hidden>恢复本档</button></div><p class="width-hint desktop-width-hint">拖动正文两侧的细手柄调整宽度；双击或 Enter 恢复本档，方向键精调。</p><p class="width-hint mobile-width-hint">手机随屏幕适配，桌面自定义宽度保持不变。</p></fieldset>
   <button id="reset-settings" class="btn secondary wide" type="button">恢复默认排版</button>
  </aside>
 </div>

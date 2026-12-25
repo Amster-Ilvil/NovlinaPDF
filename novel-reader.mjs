@@ -2,13 +2,13 @@ import {openNovelBook,renderNovelChapter,consumeNovelHandoff} from './novel-read
 import {createReaderFontStore} from './novel-fonts.mjs';
 const $=s=>document.getElementById(s);
 const scroll=$('reading-scroll'),content=$('chapter-content'),sidebar=$('sidebar'),settings=$('settings');
-const defaults=Object.freeze({theme:'paper',size:'md',spacing:'normal',width:'auto',face:'serif'});
-const choices={theme:['paper','light','dark'],size:['sm','md','lg','xl'],spacing:['compact','normal','loose'],width:['auto','narrow','normal','wide','full'],face:['serif','sans','mono']};
+const defaults=Object.freeze({theme:'paper',size:'md',spacing:'normal',width:'standard',face:'serif'});
+const choices={theme:['paper','light','dark'],size:['sm','md','lg','xl'],spacing:['compact','normal','loose'],width:['standard','wide'],face:['serif','sans','mono']};
 const mobileQuery=matchMedia('(max-width: 680px), (max-width: 900px) and (pointer: coarse)');
 const mobile=()=>mobileQuery.matches;
 const clamp=(n,min,max)=>Math.min(max,Math.max(min,n));
 const SETTINGS='novlinapdf.reader.settings.v1',PREFIX='novlinapdf.reader.position.v1.';
-let preferences={...defaults},book=null,chapter=0,bookmarks=[],generation=0,searchGeneration=0,storage=true,historyDisabled=false,savingTimer=null,statusTimer=null,dragDepth=0,restoring=false,selectedFont=null,fontStore=null,fontBusy=false,immersive=false,fullscreenFallback=false,fullscreenJob=null,fullscreenWasActive=false;
+let preferences={...defaults},book=null,chapter=0,bookmarks=[],generation=0,searchGeneration=0,storage=true,historyDisabled=false,savingTimer=null,statusTimer=null,dragDepth=0,restoring=false,selectedFont=null,fontStore=null,fontBusy=false,immersive=false,fullscreenFallback=false,fullscreenJob=null,fullscreenWasActive=false,widthOverride=null,widthDrag=null,widthUiFrame=0;
 function get(key){try{return JSON.parse(localStorage.getItem(key)||'null')}catch{storage=false;return null}}
 function put(key,value){try{localStorage.setItem(key,JSON.stringify(value));return true}catch{storage=false;return false}}
 function showStatus(message,error=false,keep=false){
@@ -18,6 +18,18 @@ function showStatus(message,error=false,keep=false){
 function loadPreferences(){
   const saved=get(SETTINGS)||{};
   for(const [k,v] of Object.entries(defaults))preferences[k]=choices[k].includes(saved[k])?saved[k]:v;
+  // Existing v1 modes were fixed/limited widths. Keep their geometry as a
+  // width override while mapping them to the two public preset choices.
+  if(saved.widthVersion===2){
+    const custom=saved.widthOverride;
+    if(custom?.kind==='legacy-wide')widthOverride={kind:'legacy-wide'};
+    else if(custom?.kind==='px'&&Number.isFinite(custom.value)&&custom.value>=320&&custom.value<=8192)widthOverride={kind:'px',value:Math.round(custom.value)};
+  }else{
+    if(saved.width==='narrow')widthOverride={kind:'px',value:476};
+    if(saved.width==='normal')widthOverride={kind:'px',value:630};
+    if(saved.width==='wide'){preferences.width='wide';widthOverride={kind:'legacy-wide'}}
+    if(saved.width==='full')preferences.width='wide';
+  }
   selectedFont=typeof saved.customFont==='string'&&/^[a-f0-9]{64}$/.test(saved.customFont)?saved.customFont:null;
   applyPreferences(false);
 }
@@ -30,17 +42,96 @@ function applyPreferences(save=true){
   const custom=selectedFont&&fontStore?.get(selectedFont);
   if(fontStore){fontStore.apply(custom?selectedFont:null,$('reading-paper'));}
   $('font-face').value=custom?'custom:'+selectedFont:preferences.face;
-  if(save&&!put(SETTINGS,{...preferences,customFont:selectedFont}))showStatus('浏览器未允许保存排版设置，本次调整仍会生效。');
+  applyWidthStyle();
+  if(save)savePreferences();
   if(pos)requestAnimationFrame(()=>restorePosition(pos));
 }
-function setPreference(k,v){if(!choices[k]?.includes(v))return;preferences[k]=v;applyPreferences()}
+function savePreferences(){if(!put(SETTINGS,{...preferences,customFont:selectedFont,widthVersion:2,widthOverride}))showStatus('浏览器未允许保存排版设置，本次调整仍会生效。')}
+function setPreference(k,v){if(!choices[k]?.includes(v))return;if(k==='width')widthOverride=null;preferences[k]=v;applyPreferences()}
+function widthBounds(){
+ const max=Math.max(1,Math.min(8192,Math.floor(scroll.clientWidth)));return {min:Math.min(420,max),max};
+}
+const paper=$('reading-paper'),widthHandles=[$('width-handle-left'),$('width-handle-right')];
+function currentPaperWidth(){return Math.round(paper.getBoundingClientRect().width)}
+function scheduleWidthUI(){if(!widthUiFrame)widthUiFrame=requestAnimationFrame(()=>{widthUiFrame=0;syncWidthUI()})}
+function syncWidthUI(){
+ if(!book)return;
+ const width=currentPaperWidth(),bounds=widthBounds();if(!width)return;
+ const label=widthOverride?'自定义'+(widthOverride.kind==='legacy-wide'?'（旧版）':''):preferences.width==='wide'?'宽版':'标准';
+ const format=width.toLocaleString('zh-CN')+' px';
+ $('width-status').textContent=label+' · '+format;
+ $('reset-width').hidden=!widthOverride;
+ for(const h of widthHandles){
+  h.setAttribute('aria-valuemin',String(bounds.min));h.setAttribute('aria-valuemax',String(bounds.max));h.setAttribute('aria-valuenow',String(clamp(width,bounds.min,bounds.max)));h.setAttribute('aria-valuetext',label+'，'+format);
+  const disabled=bounds.min===bounds.max;h.setAttribute('aria-disabled',String(disabled));h.tabIndex=disabled?-1:0;
+ }
+}
+function applyWidthStyle(){
+ if(widthOverride){
+  paper.dataset.widthOverride=widthOverride.kind;
+  if(widthOverride.kind==='px')paper.style.setProperty('--user-measure',widthOverride.value+'px');else paper.style.removeProperty('--user-measure');
+ }else{delete paper.dataset.widthOverride;paper.style.removeProperty('--user-measure')}
+ scheduleWidthUI();
+}
+function setCustomWidth(value){
+ const {min,max}=widthBounds();widthOverride={kind:'px',value:Math.round(clamp(value,min,max))};applyWidthStyle();
+}
+function restoreWidthPosition(pos){if(pos?.fraction===0){scroll.scrollTop=0;updateProgress()}else restorePosition(pos)}
+function resetWidth(){
+ if(!widthOverride)return;
+ const pos=position();widthOverride=null;applyWidthStyle();savePreferences();
+ requestAnimationFrame(()=>restoreWidthPosition(pos));
+}
+$('reset-width').addEventListener('click',resetWidth);
+function dragMove(e){
+ const d=widthDrag;if(!d||e.pointerId!==d.id)return;
+ const delta=(e.clientX-d.startX)*(d.side==='right'?2:-2);
+ if(!d.moved&&Math.abs(delta)<6)return;
+ d.moved=true;d.next=d.startWidth+delta;document.body.classList.add('width-dragging');
+ if(!d.frame)d.frame=requestAnimationFrame(()=>{d.frame=0;if(widthDrag===d)setCustomWidth(d.next)});
+}
+function dragEnd(e,cancel=false){
+ const d=widthDrag;if(!d||e.pointerId!==d.id)return;
+ widthDrag=null;if(d.frame)cancelAnimationFrame(d.frame);
+ document.body.classList.remove('width-dragging');
+ if(d.moved){
+  if(cancel){widthOverride=d.previous;applyWidthStyle()}else{setCustomWidth(d.next);savePreferences()}
+  requestAnimationFrame(()=>{restoreWidthPosition(d.position);restoring=false;save()});
+ }else restoring=false;
+ if(d.handle.hasPointerCapture?.(d.id))try{d.handle.releasePointerCapture(d.id)}catch{}
+}
+for(const h of widthHandles){
+ h.addEventListener('pointerdown',e=>{
+  if(e.pointerType==='touch'||!e.isPrimary||e.button!==0||!book||widthDrag||h.getAttribute('aria-disabled')==='true')return;
+  e.preventDefault();h.focus({preventScroll:true});restoring=true;clearTimeout(savingTimer);
+  widthDrag={id:e.pointerId,side:h.dataset.side,handle:h,startX:e.clientX,startWidth:currentPaperWidth(),moved:false,next:0,frame:0,previous:widthOverride,position:position()};
+  try{h.setPointerCapture(e.pointerId)}catch{widthDrag=null;restoring=false}
+ });
+ h.addEventListener('pointermove',dragMove);
+ h.addEventListener('pointerup',e=>dragEnd(e));
+ h.addEventListener('pointercancel',e=>dragEnd(e,true));
+ h.addEventListener('lostpointercapture',e=>dragEnd(e,true));
+ h.addEventListener('dblclick',e=>{e.preventDefault();resetWidth()});
+ h.addEventListener('keydown',e=>{
+  if(!['ArrowLeft','ArrowRight','Home','End','Enter','Escape'].includes(e.key))return;
+  if(e.key==='Escape'&&!widthDrag)return;
+  e.preventDefault();e.stopPropagation();
+  if(e.key==='Escape'){dragEnd({pointerId:widthDrag.id},true);return}
+  if(e.key==='Enter'){resetWidth();return}
+  const {min,max}=widthBounds(),pos=position(),direction=(e.key==='ArrowRight'?1:-1)*(h.dataset.side==='right'?1:-1);
+  const value=e.key==='Home'?min:e.key==='End'?max:currentPaperWidth()+direction*(e.shiftKey?80:20);
+  setCustomWidth(value);savePreferences();requestAnimationFrame(()=>restoreWidthPosition(pos));
+ });
+}
+if(typeof ResizeObserver==='function'){const widthObserver=new ResizeObserver(scheduleWidthUI);widthObserver.observe(scroll);widthObserver.observe(paper)}else window.addEventListener('resize',scheduleWidthUI);
+
 for(const k of ['theme','size','spacing','width'])for(const btn of document.querySelectorAll('[data-'+k+'-value]'))btn.addEventListener('click',()=>setPreference(k,btn.dataset[k+'Value']));
 $('font-face').addEventListener('change',e=>{
  const value=e.target.value;
  if(value.startsWith('custom:')){const id=value.slice(7);if(fontStore?.get(id)){selectedFont=id;applyPreferences();renderFonts()}}
  else if(choices.face.includes(value)){selectedFont=null;setPreference('face',value);renderFonts()}
 });
-$('reset-settings').addEventListener('click',()=>{preferences={...defaults};selectedFont=null;applyPreferences();renderFonts()});
+$('reset-settings').addEventListener('click',()=>{preferences={...defaults};selectedFont=null;widthOverride=null;applyPreferences();renderFonts()});
 function fontMessage(message,error=false){
  const el=$('font-message');el.hidden=!message;el.textContent=message||'';el.dataset.kind=error?'error':'info';
 }
@@ -361,7 +452,7 @@ async function openBook(file){
     $('welcome').hidden=true;$('workspace').hidden=false;$('toggle-sidebar').disabled=false;$('toggle-settings').disabled=false;$('immersive-toggle').disabled=false;$('fullscreen-toggle').disabled=false;sidebar.hidden=false;$('top-book-title').textContent=book.title;$('book-title').textContent=book.title;
     $('book-meta').textContent=[book.author,book.format?.toUpperCase(),book.chapters.length+' 章'].filter(Boolean).join(' · ');
     $('search-input').value='';$('search-info').textContent='';$('search-results').replaceChildren();activatePane('toc');updateMobileLayout();
-    renderToc();renderBookmarks();goTo(Number.isInteger(old.position?.chapter)?old.position.chapter:0,{restore:old.position||null});
+    renderToc();renderBookmarks();goTo(Number.isInteger(old.position?.chapter)?old.position.chapter:0,{restore:old.position||null});scheduleWidthUI();
     showStatus('已打开：'+book.title+(book.warnings?.length?'。'+book.warnings.join('；'):'')+(!storage?'。浏览器存储不可用，无法跨会话记录进度。':''));
   }catch(e){if(token===generation)showStatus('打开失败：'+e.message,true,true)}
   finally{if(token===generation)$('book-file').value=''}
