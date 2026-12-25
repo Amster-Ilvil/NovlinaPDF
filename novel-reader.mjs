@@ -8,7 +8,7 @@ const mobileQuery=matchMedia('(max-width: 680px), (max-width: 900px) and (pointe
 const mobile=()=>mobileQuery.matches;
 const clamp=(n,min,max)=>Math.min(max,Math.max(min,n));
 const SETTINGS='novlinapdf.reader.settings.v1',PREFIX='novlinapdf.reader.position.v1.';
-let preferences={...defaults},book=null,chapter=0,bookmarks=[],generation=0,searchGeneration=0,storage=true,historyDisabled=false,savingTimer=null,statusTimer=null,dragDepth=0,restoring=false,selectedFont=null,fontStore=null,fontBusy=false,immersive=false;
+let preferences={...defaults},book=null,chapter=0,bookmarks=[],generation=0,searchGeneration=0,storage=true,historyDisabled=false,savingTimer=null,statusTimer=null,dragDepth=0,restoring=false,selectedFont=null,fontStore=null,fontBusy=false,immersive=false,fullscreenFallback=false,fullscreenJob=null,fullscreenWasActive=false;
 function get(key){try{return JSON.parse(localStorage.getItem(key)||'null')}catch{storage=false;return null}}
 function put(key,value){try{localStorage.setItem(key,JSON.stringify(value));return true}catch{storage=false;return false}}
 function showStatus(message,error=false,keep=false){
@@ -91,11 +91,11 @@ function updatePanels(){
 }
 function updateMobileLayout(){
  const host=mobile()?$('mobile-actions'):document.querySelector('.top-actions');
- for(const id of ['toggle-sidebar','toggle-settings','immersive-toggle']){
+ for(const id of ['toggle-sidebar','toggle-settings','immersive-toggle','fullscreen-toggle']){
   const el=$(id);if(el.parentElement!==host){if(mobile())host.append(el);else host.insertBefore(el,$('book-file'))}
  }
  if(!mobile())sidebar.classList.remove('open');
- updatePanels()
+ updatePanels();refreshFullscreen()
 }
 function closeMobileSidebar(focus=false){
  if(mobile()){sidebar.classList.remove('open');updatePanels();if(focus)$('toggle-sidebar').focus()}
@@ -121,12 +121,83 @@ function setImmersive(on){
  if(!book||immersive===on)return;
  const pos=position();
  if(on){sidebar.classList.remove('open');settings.hidden=true}
+ if(!on)fullscreenFallback=false;
  immersive=on;document.body.classList.toggle('immersive',on);$('exit-immersive').hidden=!on;
- $('immersive-toggle').setAttribute('aria-pressed',String(on));updatePanels();
+ $('immersive-toggle').setAttribute('aria-pressed',String(on));updatePanels();refreshFullscreen();
  requestAnimationFrame(()=>{restorePosition(pos);if(on)scroll.focus({preventScroll:true});else $('immersive-toggle').focus({preventScroll:true})});
 }
 $('immersive-toggle').addEventListener('click',()=>setImmersive(!immersive));
-$('exit-immersive').addEventListener('click',()=>setImmersive(false));
+$('exit-immersive').addEventListener('click',()=>{const wasNative=nativeFullscreen();setImmersive(false);if(wasNative)requestExitFullscreen()});
+// Native fullscreen, prefixed WebKit fullscreen, and a guaranteed CSS-only
+// fallback. No screen-orientation lock, popup or permission bypass.
+function nativeFullscreen(){
+ return Boolean(document.fullscreenElement||document.webkitFullscreenElement||document.webkitCurrentFullScreenElement||document.webkitIsFullScreen);
+}
+function refreshFullscreen(){
+ const native=nativeFullscreen(),on=native||fullscreenFallback,button=$('fullscreen-toggle');
+ button.disabled=!book||Boolean(fullscreenJob);button.setAttribute('aria-pressed',String(on));
+ button.setAttribute('aria-label',on?'退出全屏阅读':'进入全屏阅读');
+ $('fullscreen-label').textContent=native?'退出全屏':fullscreenFallback?'退出全屏':'全屏';
+ $('exit-immersive').textContent=native?'退出全屏':'显示工具栏';
+ $('exit-immersive').setAttribute('aria-label',native?'退出全屏阅读':'退出沉浸阅读');
+ document.body.dataset.fullscreen=native?'native':fullscreenFallback?'fallback':'off';
+}
+function clearFullscreenJob(){
+ if(fullscreenJob)clearTimeout(fullscreenJob.timer);fullscreenJob=null;
+}
+function nativeChange(){
+ const active=nativeFullscreen(),wasActive=fullscreenWasActive;
+ fullscreenWasActive=active;
+ if(active){
+  if(fullscreenJob?.kind==='enter')clearFullscreenJob();
+  fullscreenFallback=false;
+ }else if(wasActive||fullscreenJob?.kind==='exit'){
+  clearFullscreenJob();
+  if(immersive)setImmersive(false);
+ }
+ refreshFullscreen();
+}
+function fallbackFullscreen(job,reason){
+ if(job&&job!==fullscreenJob)return;
+ if(nativeFullscreen()){nativeChange();return}
+ clearFullscreenJob();fullscreenFallback=true;setImmersive(true);refreshFullscreen();
+ showStatus(reason+' 已切换为沉浸阅读，可轻触正文中部或使用“显示工具栏”退出。');
+}
+function fullscreenError(){
+ const job=fullscreenJob;if(!job)return;
+ if(job.kind==='enter')fallbackFullscreen(job,'浏览器未允许原生全屏。');
+ else{clearFullscreenJob();refreshFullscreen();showStatus('无法使用浏览器全屏退出接口，请使用浏览器自带退出操作。',true)}
+}
+document.addEventListener('fullscreenchange',nativeChange);
+document.addEventListener('webkitfullscreenchange',nativeChange);
+document.addEventListener('fullscreenerror',fullscreenError);
+document.addEventListener('webkitfullscreenerror',fullscreenError);
+function trackFullscreen(job,result){
+ // Modern APIs return a Promise; old WebKit returns undefined and signals
+ // its event asynchronously. A bounded wait handles APIs that send neither.
+ const finish=()=>{if(job!==fullscreenJob)return;if(job.kind==='enter'&&nativeFullscreen()||job.kind==='exit'&&!nativeFullscreen())nativeChange();};
+ if(result&&typeof result.then==='function')Promise.resolve(result).then(finish,()=>{if(job===fullscreenJob)fullscreenError()});
+ job.timer=setTimeout(()=>{if(job!==fullscreenJob)return;finish();if(job===fullscreenJob)fullscreenError()},1800);
+}
+function requestNativeFullscreen(){
+ if(!book||fullscreenJob||nativeFullscreen()||immersive)return;
+ const el=document.documentElement;
+ const standard=typeof el.requestFullscreen==='function'&&document.fullscreenEnabled!==false;
+ const webkit=typeof el.webkitRequestFullscreen==='function'?el.webkitRequestFullscreen:typeof el.webkitRequestFullScreen==='function'?el.webkitRequestFullScreen:null;
+ const request=standard?el.requestFullscreen:document.webkitFullscreenEnabled!==false?webkit:null;
+ if(!request){fallbackFullscreen(null,'当前浏览器不支持原生全屏。');return}
+ const job={kind:'enter',timer:0};fullscreenJob=job;refreshFullscreen();
+ try{trackFullscreen(job,request.call(el))}catch{fullscreenError()}
+}
+function requestExitFullscreen(){
+ if(!nativeFullscreen()||fullscreenJob)return;
+ const exit=typeof document.exitFullscreen==='function'?document.exitFullscreen:typeof document.webkitExitFullscreen==='function'?document.webkitExitFullscreen:typeof document.webkitCancelFullScreen==='function'?document.webkitCancelFullScreen:null;
+ if(!exit){showStatus('请使用浏览器自带的退出全屏操作。',true);return}
+ const job={kind:'exit',timer:0};fullscreenJob=job;refreshFullscreen();
+ try{trackFullscreen(job,exit.call(document))}catch{fullscreenError()}
+}
+function toggleFullscreen(){if(!book||fullscreenJob)return;if(nativeFullscreen())requestExitFullscreen();else if(fullscreenFallback)setImmersive(false);else requestNativeFullscreen()}
+$('fullscreen-toggle').addEventListener('click',toggleFullscreen);
 let pointerStart=null;
 scroll.addEventListener('pointerdown',e=>{if(!immersive||e.pointerType!=='touch'||!e.isPrimary)return;pointerStart={id:e.pointerId,x:e.clientX,y:e.clientY,t:performance.now()}},{passive:true});
 scroll.addEventListener('pointercancel',()=>{pointerStart=null},{passive:true});
@@ -229,10 +300,11 @@ $('reading-progress').addEventListener('change',e=>{
 });
 document.addEventListener('keydown',e=>{
   if(!book||e.defaultPrevented||e.isComposing)return;
-  if(e.key==='Escape'){if(immersive)setImmersive(false);else{if(!settings.hidden)toggleSettings(false);closeMobileSidebar()}return;}
+  if(e.key==='Escape'){if(nativeFullscreen()){if(immersive)setImmersive(false);requestExitFullscreen()}else if(immersive)setImmersive(false);else{if(!settings.hidden)toggleSettings(false);closeMobileSidebar()}return;}
   if(e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||/^(INPUT|SELECT|TEXTAREA|BUTTON|A)$/.test(e.target.tagName))return;
   if(e.key==='ArrowLeft'&&chapter>0){e.preventDefault();goTo(chapter-1)}
   if(e.key==='ArrowRight'&&chapter<book.chapters.length-1){e.preventDefault();goTo(chapter+1)}
+  if(e.key.toLowerCase()==='f'){e.preventDefault();toggleFullscreen()}
   if(e.key==='PageDown'){e.preventDefault();flipScreen(1)}
   if(e.key==='PageUp'){e.preventDefault();flipScreen(-1)}
 });
@@ -286,7 +358,7 @@ async function openBook(file){
     const next=await openNovelBook(file);if(token!==generation)return;
     book=next;historyDisabled=false;const old=get(PREFIX+book.id)||{};
     bookmarks=Array.isArray(old.bookmarks)?old.bookmarks.filter(b=>Number.isInteger(b.chapter)&&b.chapter>=0&&b.chapter<book.chapters.length&&Number.isInteger(b.block)&&b.block>=0).slice(0,250):[];
-    $('welcome').hidden=true;$('workspace').hidden=false;$('toggle-sidebar').disabled=false;$('toggle-settings').disabled=false;$('immersive-toggle').disabled=false;sidebar.hidden=false;$('top-book-title').textContent=book.title;$('book-title').textContent=book.title;
+    $('welcome').hidden=true;$('workspace').hidden=false;$('toggle-sidebar').disabled=false;$('toggle-settings').disabled=false;$('immersive-toggle').disabled=false;$('fullscreen-toggle').disabled=false;sidebar.hidden=false;$('top-book-title').textContent=book.title;$('book-title').textContent=book.title;
     $('book-meta').textContent=[book.author,book.format?.toUpperCase(),book.chapters.length+' 章'].filter(Boolean).join(' · ');
     $('search-input').value='';$('search-info').textContent='';$('search-results').replaceChildren();activatePane('toc');updateMobileLayout();
     renderToc();renderBookmarks();goTo(Number.isInteger(old.position?.chapter)?old.position.chapter:0,{restore:old.position||null});
