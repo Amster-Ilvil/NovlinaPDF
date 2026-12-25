@@ -46,6 +46,7 @@ try{
   await page.locator('#search').fill('长项目新增段120');await page.waitForFunction(()=>document.querySelector('#rows .row').textContent.includes('长项目新增段120'));
   assert.equal(await page.locator('#rows .row').count(),1);
   await page.locator('#search').fill('');await page.locator('#filter').selectOption('ready');
+  await page.waitForFunction(()=>document.querySelectorAll('#rows .row').length===2);
   assert.equal(await page.locator('#rows .row').count(),2);
   await page.locator('#apply-all').click();await page.waitForFunction(()=>document.querySelector('#undo').disabled===false);
   await page.locator('#undo').click();await page.waitForFunction(()=>document.querySelector('#redo').disabled===false);

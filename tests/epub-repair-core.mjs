@@ -21,10 +21,14 @@ assert.equal(resolveTitlePlaceholder('第4话　〔标题缺口 E005-TITLE〕','
 assert.equal(resolveTitlePlaceholder('〔标题缺口 E005-TITLE〕','校内写生').replacement,'校内写生');
 assert.equal(resolveTitlePlaceholder('第5话　〔标题缺口〕','第5话 标题').newTitle,'第5话 标题');
 assert.equal(resolveTitlePlaceholder('第5话　【标题缺口：E5】','校内写生').newTitle,'第5话　校内写生');
+assert.equal(resolveTitlePlaceholder('妹妹交换日记番外篇　【标题缺口·2016】','妹妹交换日记番外篇　二〇一六年约定').newTitle,'妹妹交换日记番外篇　二〇一六年约定');
+assert.equal(resolveTitlePlaceholder('番外篇【标题缺口】5 前篇【注意】','番外篇　交换日记秘密前篇注意').newTitle,'番外篇　交换日记秘密前篇注意');
+assert.equal(resolveTitlePlaceholder('少女交换日记番外篇【妹妹交换日记～【标题缺口】前传～】','少女交换日记番外篇　妹妹交换日记前传完整题').newTitle,'少女交换日记番外篇　妹妹交换日记前传完整题');
+assert.equal(resolveTitlePlaceholder('第10话 【标题缺口】','校内写生').newTitle,'第10话 校内写生');
 
 const bodyShapes=['【缺口：E001-P0002】','【译文缺口：E001-P0002】','〔译文缺口 E001-P0002〕','〔缺口：E001-P0002〕','【原文此段未重译，详见缺口清单】','【译文缺口：V1-E004-P0002】','【原文段落缺口】','〔原文段落未译：E001-P0002〕','〔此段缺口，见缺口清单〕','【缺口：该段未重译】'];
 for(const shape of bodyShapes)assert.equal(isBodyPlaceholder(shape),true,shape);
-const titleShapes=['【标题缺口：E1】','〔标题缺口 E001-TITLE〕','〔标题缺口〕','【标题内容缺口】','（标题缺口）','（原题缺口）','【标题缺口】','〔原标题缺口〕','【缺口】','（【标题缺口】','【标题缺口：V1-E004-P0001】','【分段标题缺口：S1】','【分部标题缺口：S2】'];
+const titleShapes=['【标题缺口：E1】','〔标题缺口 E001-TITLE〕','〔标题缺口〕','【标题内容缺口】','（标题缺口）','（原题缺口）','【标题缺口】','〔原标题缺口〕','【缺口】','（【标题缺口】','【标题缺口：V1-E004-P0001】','【分段标题缺口：S1】','【分部标题缺口：S2】','妹妹交换日记番外篇　【标题缺口·2016】','【标题缺失：待补】','[标题缺口-note]','（标题缺口备注）','【缺失标题】','【未译标题】','【待补译标题】','[TITLE_GAP]','[MISSING_TITLE]'];
 for(const shape of titleShapes)assert.equal(isTitlePlaceholder(shape),true,shape);
 assert.equal(detectDonorMode(['中文一。','日本語ですよ。','中文二。','これも日本語。']).mode,'paired_zh_jp');
 assert.equal(detectDonorMode(['日本語の文です。','中文译文一。','日本語の続きです。','中文译文二。']).mode,'paired_jp_zh');
@@ -116,7 +120,7 @@ try{
   assert(listed.files['OEBPS/chapter.xhtml'].indexOf('E001-P0003')<listed.files['OEBPS/chapter.xhtml'].indexOf('E001-P0004'));
   assert(!/id="E001-P0003"[^>]*class="blank"|class="blank"[^>]*id="E001-P0003"/.test(listed.files['OEBPS/chapter.xhtml']));
   assert.match(listed.files['OEBPS/chapter.xhtml'],/<h1>第1话　写生<\/h1>/);
-  assert.match(listed.files['OEBPS/chapter.xhtml'],/<title>写生<\/title>/);
+  assert.match(listed.files['OEBPS/chapter.xhtml'],/<title>第1话　写生<\/title>/);
   assert.match(listed.files['OEBPS/nav.xhtml'],/第1话　写生/);
   assert.match(listed.files['OEBPS/toc.ncx'],/第1话　写生/);
   assert(!listed.files['OEBPS/chapter.xhtml'].includes('缺口'));
@@ -280,9 +284,72 @@ try{
   const listedVol=await run(commercialDonor,commercialTarget,'前言\n分部\t话名\t段号\t类型\n一\t第四话\tV1-E004-P0002\t译文缺口\n一\t第四话\tV1-E004-P0003\t缺口\n','checklist');
   assert.deepEqual(listedVol.items.map(i=>[i.id,i.state]),[['V1-E004-P0002','replace-placeholder'],['V1-E004-P0003','insert']]);
 
+  const textOfTag=(src,tag)=>{
+    const m=String(src).match(new RegExp('<'+tag+'\\b[^>]*>([\\s\\S]*?)</'+tag+'>','u'));
+    return m?m[1].replace(/<[^>]+>/gu,'').trim():'';
+  };
+  const navLinkText=(src,href)=>{
+    const m=String(src).match(new RegExp('<a\\b[^>]*href="'+href.replace('.','\\.')+'"[^>]*>([\\s\\S]*?)</a>','u'));
+    return m?m[1].replace(/<[^>]+>/gu,'').trim():'';
+  };
+  const ncxText=(src,href)=>{
+    const block=String(src).match(new RegExp('<navPoint\\b[\\s\\S]*?<content\\b[^>]*src="'+href.replace('.','\\.')+'"[\\s\\S]*?</navPoint>|<navPoint\\b[\\s\\S]*?<navLabel>[\\s\\S]*?</navLabel>[\\s\\S]*?<content\\b[^>]*src="'+href.replace('.','\\.')+'"[\\s\\S]*?</navPoint>','u'));
+    const m=(block?block[0]:String(src)).match(/<navLabel>\s*<text>([\s\S]*?)<\/text>\s*<\/navLabel>/u);
+    return m?m[1].trim():'';
+  };
+  const packTitleCase=async(href,chapterTitle,heading,donorTitle)=>{
+    const chapter=wrap(chapterTitle,'<h1>'+heading+'</h1><p id="E024-P0001">正文保留。</p>');
+    const donorChapter=wrap(donorTitle,'<h1>'+donorTitle+'</h1><p>正文保留。</p>');
+    const navDoc='<?xml version="1.0" encoding="UTF-8"?><html xmlns="'+xml+'" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>目次</title></head><body><nav epub:type="toc"><h1>目次</h1><ol><li><a href="'+href+'">'+heading+'</a></li></ol></nav></body></html>';
+    const ncxDoc='<?xml version="1.0" encoding="UTF-8"?><ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><head><meta name="dtb:uid" content="urn:unit-test:backfill"/></head><docTitle><text>合成测试书稿</text></docTitle><navMap><navPoint id="np1" playOrder="1"><navLabel><text>'+heading+'</text></navLabel><content src="'+href+'"/></navPoint></navMap></ncx>';
+    const itemsXml='<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/><item id="chap" href="'+href+'" media-type="application/xhtml+xml"/>';
+    const spineXml='<itemref idref="nav"/><itemref idref="chap"/>';
+    const pack=async body=>Buffer.from(await (await zip([
+      ['mimetype',M],['META-INF/container.xml',container],
+      ['OEBPS/content.opf',opf({items:itemsXml,spine:spineXml})],
+      ['OEBPS/nav.xhtml',navDoc],['OEBPS/toc.ncx',ncxDoc],['OEBPS/'+href,body]
+    ])).arrayBuffer());
+    return {donor:await pack(donorChapter),target:await pack(chapter)};
+  };
+  const assertCleanTitle=(result,href,expected,label)=>{
+    const chapter=result.files['OEBPS/'+href];
+    assert.equal(textOfTag(chapter,'title'),expected,label+' title');
+    assert.equal(textOfTag(chapter,'h1'),expected,label+' h1');
+    assert.equal(navLinkText(result.files['OEBPS/nav.xhtml'],href),expected,label+' nav');
+    assert.equal(ncxText(result.files['OEBPS/toc.ncx'],href),expected,label+' ncx');
+    assert.equal(textOfTag(chapter,'title'),textOfTag(chapter,'h1'),label+' title/h1');
+    assert(!chapter.includes('标题缺口'),label+' leftover chapter');
+    assert(!result.files['OEBPS/nav.xhtml'].includes('标题缺口'),label+' leftover nav');
+    assert(!result.files['OEBPS/toc.ncx'].includes('标题缺口'),label+' leftover ncx');
+  };
+
+  const suffixTitle='妹妹交换日记番外篇　【标题缺口·2016】';
+  const suffixDonor='妹妹交换日记番外篇　二〇一六年约定';
+  const suffixPack=await packTitleCase('episode24.xhtml',suffixTitle,suffixTitle,suffixDonor);
+  const suffixAuto=await run(suffixPack.donor,suffixPack.target,null,'auto');
+  assert.equal(suffixAuto.items.find(i=>i.state==='title')?.id,'E024-TITLE');
+  assertCleanTitle(suffixAuto,'episode24.xhtml',suffixDonor,'suffixed auto');
+  const suffixListed=await run(suffixPack.donor,suffixPack.target,'番外\tE024-TITLE\t标题缺口\n','checklist');
+  assert.equal(suffixListed.items.find(i=>i.id==='E024-TITLE')?.state,'title');
+  assertCleanTitle(suffixListed,'episode24.xhtml',suffixDonor,'suffixed checklist');
+
+  const partialTitle='番外篇【标题缺口】5 前篇【注意】';
+  const partialDonor='番外篇　交换日记秘密前篇注意文';
+  const partialPack=await packTitleCase('episode10.xhtml',partialTitle,partialTitle,partialDonor);
+  const partialAuto=await run(partialPack.donor,partialPack.target,null,'auto');
+  assertCleanTitle(partialAuto,'episode10.xhtml',partialDonor,'partial auto');
+  assert.equal(textOfTag(partialAuto.files['OEBPS/episode10.xhtml'],'title').length,partialDonor.length);
+
+  const nestedTitle='少女交换日记番外篇【妹妹交换日记～【标题缺口】前传～】';
+  const nestedDonor='少女交换日记番外篇　妹妹交换日记前传完整题名';
+  const nestedPack=await packTitleCase('episode29.xhtml',nestedTitle,nestedTitle,nestedDonor);
+  const nestedAuto=await run(nestedPack.donor,nestedPack.target,null,'auto');
+  assertCleanTitle(nestedAuto,'episode29.xhtml',nestedDonor,'nested auto');
+  assert.equal(textOfTag(nestedAuto.files['OEBPS/episode29.xhtml'],'h1').length,nestedDonor.length);
+
   const packed=readZip((await packEpub(targetBody)).buffer);
   assert.equal(packed.names[0],'mimetype');
-  console.log('PASS: bilingual pairing, ruby/br, checklist vs auto, placeholder/title/nav/ncx, insertion order, kana warning/problem, monolingual fallback, basename/commercial alignment, no-id/empty/gap placeholders, tail and empty-chapter insertion, title variants, jp-zh and mixed donor modes.');
+  console.log('PASS: bilingual pairing, ruby/br, checklist vs auto, placeholder/title/nav/ncx, insertion order, kana warning/problem, monolingual fallback, basename/commercial alignment, no-id/empty/gap placeholders, tail and empty-chapter insertion, title variants, suffixed/embedded titles, jp-zh and mixed donor modes.');
 }finally{
   await browser?.close();
   await new Promise(resolve=>server.close(resolve));
